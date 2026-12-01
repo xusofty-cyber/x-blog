@@ -76,7 +76,9 @@ fi
 # 用 openssl passwd 经 stdin 生成哈希，避免密码出现在进程参数里
 MASTER_HASH="$(printf '%s' "${MASTER_PASS}" | openssl passwd -6 -stdin)"
 echo "master:${MASTER_HASH}" | sudo tee "${MASTER_USERS_FILE}" >/dev/null
-sudo chmod 0600 "${MASTER_USERS_FILE}"
+# 0640 而非 0600：Dovecot 鉴权进程以 dovecot 用户运行，须经组读权限读此文件；
+# 0600 会导致 master 登录报 Permission denied（2026-12-01 线上实测）。
+sudo chmod 0640 "${MASTER_USERS_FILE}"
 sudo chown root:dovecot "${MASTER_USERS_FILE}" 2>/dev/null || sudo chown root:root "${MASTER_USERS_FILE}"
 # auth_master_user_separator + master passdb（只在未配置时追加）
 AUTH_CONF=/etc/dovecot/conf.d/10-auth.conf
