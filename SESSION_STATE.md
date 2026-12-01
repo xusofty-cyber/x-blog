@@ -1,6 +1,6 @@
 # SESSION_STATE — session breakpoint
 
-> **Updated**: 2026-11-17 | **Project**: x-blog
+> **Updated**: 2026-12-01 | **Project**: x-blog
 > **Feature list**: `gate/feature_list.json` (status via `python3 gate/pass-gate.py status`; not yet initialized)
 > **Rule**: one page max. If this file grows past one page, move finished
 > work to `CHANGELOG.md` and keep only the breakpoint here. History is not
@@ -8,11 +8,15 @@
 
 ## Goal
 
-- Ship URL navigation page (`/nav` + `/admin/nav`, `apps/api/src/nav`) with category/link CRUD and deploy via `main` (commit `b0deef5`).
+- Ship ulife.vip 邮局后台 (`/admin/mailboxes`, `apps/api/src/mailboxes`): 1000 个邮箱列表/搜索/收件查看 + Muse 注册标识，部署到腾讯云 `/home/ubuntu/projects/x-blog`。
 
 ## In progress
 
-- none — nav feature merged into `main` (`b0deef5`) and deployed 2026-11-17 (manual deploy, log `deploy-20261117-nav.log`); `/api/nav` returns the seeded 教育优惠 / EduMails link, `/nav` and `/admin/nav` return 200.
+- Feature branch `feature/ulife-mailboxes-admin`（未推送，需用户授权后推 main 触发 Drone 部署）：
+  后端 `MailboxesModule`（mysql2 直读 MariaDB `mailserver.accounts`，只限列、无密码列权限；收件经 Dovecot 主用户 `邮箱*master` 走复用的 `ImapService`）、前端 `/admin/mailboxes`（列表/搜索/已注册筛选/标记切换/收件箱沙箱阅读）、`deploy/setup-ulife-mailboxes.sh`（一次性开通：标识列、专用 DB 用户、MariaDB 改 0.0.0.0、Dovecot 主用户、.env 变量）。
+  本地验证（2026-12-01）：`mailboxes.service.spec.ts` 7 测过；全量 `test:api` 12 套件 76 测全过；`build:api` 通过；web `tsc --noEmit` 通过。`npm install` 两次卡在 @prisma/engines postinstall 下载被重置，改 `--ignore-scripts` 装好；`prisma generate` 靠 curl 手动下载引擎 + `PRISMA_SCHEMA_ENGINE_BINARY`/`PRISMA_QUERY_ENGINE_LIBRARY` 覆盖才通过。`next build` 本地失败在 `next/font` 拉取 Google Fonts（本机出口问题，与改动无关；服务器 11 天前同布局构建成功，Docker 构建会实测）。
+  待用户点选授权后：先在服务器跑 `deploy/setup-ulife-mailboxes.sh`（标识列、专用 DB 用户、MariaDB 改 0.0.0.0、Dovecot 主用户、.env 变量），再推 main 触发 Drone 部署，随后验 `/admin/mailboxes` 与主用户 IMAP。提交 `5f1b1ef`（feature 分支，未推送）。
+- nav feature 已合并进 `main`（`b0deef5`），2026-11-17 部署完成；`/api/nav` 返回 seeded 教育优惠 / EduMails 链接，`/nav` 与 `/admin/nav` 返回 200。
 
 ## Next
 

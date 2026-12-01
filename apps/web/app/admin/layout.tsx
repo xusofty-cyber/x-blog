@@ -112,6 +112,7 @@ function AdminLayoutInner({
     { label: '站点设置', href: '/admin/settings', exact: false },
     { label: '网址导航', href: '/admin/nav', exact: false },
     { label: '邮箱管理', href: '/admin/mail', exact: false },
+    { label: 'ulife 邮箱', href: '/admin/mailboxes', exact: false },
   ];
 
   return (

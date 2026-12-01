@@ -8,6 +8,7 @@ import { HealthModule } from './health/health.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { SettingsModule } from './settings/settings.module';
 import { MailModule } from './mail/mail.module';
+import { MailboxesModule } from './mailboxes/mailboxes.module';
 import { PerksModule } from './perks/perks.module';
 import { NavModule } from './nav/nav.module';
 
@@ -22,6 +23,7 @@ import { NavModule } from './nav/nav.module';
     UploadsModule,
     SettingsModule,
     MailModule,
+    MailboxesModule,
     PerksModule,
     NavModule,
   ],

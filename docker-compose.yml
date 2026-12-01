@@ -8,6 +8,10 @@ services:
     networks:
       - default
       - pgnet
+    # ulife 邮局后台经 host.docker.internal 访问宿主机 MariaDB(3306) 与 Dovecot(993)；
+    # 宿主机 3306 只对内网开放（腾讯云防火墙不放行 3306），数据库用户另限列与来源网段
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     env_file:
       - .env
     volumes:
