@@ -10,12 +10,18 @@
 
 - Ship ulife.vip 邮局后台 (`/admin/mailboxes`, `apps/api/src/mailboxes`): 1000 个邮箱列表/搜索/收件查看 + Muse 注册标识，部署到腾讯云 `/home/ubuntu/projects/x-blog`。
 
+## Done
+
+- ulife.vip 邮局后台已上线（2026-12-01）：`feature/ulife-mailboxes-admin` 合并进 main（`8e20aa1`），部署到腾讯云 `/home/ubuntu/projects/x-blog`。
+  后端 `MailboxesModule`（mysql2 直读 MariaDB `mailserver.accounts`，只限列、无密码列权限；收件经 Dovecot 主用户 `邮箱*master` 走复用的 `ImapService`）、前端 `/admin/mailboxes`（列表/搜索/已注册筛选/标记切换/收件箱沙箱阅读）、`deploy/setup-ulife-mailboxes.sh`（一次性开通：标识列、专用 DB 用户、MariaDB 改 0.0.0.0、Dovecot 主用户、.env 变量）。
+  本地验证：`mailboxes.service.spec.ts` 7 测过；全量 `test:api` 12 套件 76 测全过；`build:api` 通过；web `tsc --noEmit` 通过。`npm install` 两次卡在 @prisma/engines postinstall 下载被重置，改 `--ignore-scripts` 装好；`prisma generate` 靠 curl 手动下载引擎 + `PRISMA_SCHEMA_ENGINE_BINARY`/`PRISMA_QUERY_ENGINE_LIBRARY` 覆盖才通过。`next build` 本地失败在 `next/font` 拉取 Google Fonts（本机出口问题，与改动无关；服务器 Docker 构建成功）。
+  线上验证：开通脚本全过（标识列、xblog_mail 列级权限、MariaDB 0.0.0.0:3306、主用户、9 个 ULIFE_MAIL_* 变量、自测邮件入 new@ 收件箱）；`docker compose up -d --build` 完成、健康检查通过；`MailboxesModule` 8 条路由已注册；容器内连 MariaDB 查得 1000 账号、0 已注册；主用户 IMAP 登录成功（修复后）。
+  部署波折：GitHub Actions 未触发（推 main 后 3 分钟服务器无动作，原因未查——API 限流看不到运行记录）；改手动 `bash deploy/deploy.sh`，第一次因上传的脚本副本挡住 `git pull` 失败，第二次 SSH 中途断开、部署进程随之死亡，第三次改 `nohup` 后台跑成功。**教训：长部署一律 nohup 后台跑，SSH 断线不影响。**
+  修复：`master-users` 权限 0600→0640（Dovecot 鉴权进程以 dovecot 用户运行，组读权限才读得到；0600 时主用户登录报 Permission denied）。修复已在服务器生效并验证通过；脚本修正提交在 `fix/master-users-perm` 分支（`ea1a9cc`，已推送、未合 main）。
+
 ## In progress
 
-- Feature branch `feature/ulife-mailboxes-admin`（未推送，需用户授权后推 main 触发 Drone 部署）：
-  后端 `MailboxesModule`（mysql2 直读 MariaDB `mailserver.accounts`，只限列、无密码列权限；收件经 Dovecot 主用户 `邮箱*master` 走复用的 `ImapService`）、前端 `/admin/mailboxes`（列表/搜索/已注册筛选/标记切换/收件箱沙箱阅读）、`deploy/setup-ulife-mailboxes.sh`（一次性开通：标识列、专用 DB 用户、MariaDB 改 0.0.0.0、Dovecot 主用户、.env 变量）。
-  本地验证（2026-12-01）：`mailboxes.service.spec.ts` 7 测过；全量 `test:api` 12 套件 76 测全过；`build:api` 通过；web `tsc --noEmit` 通过。`npm install` 两次卡在 @prisma/engines postinstall 下载被重置，改 `--ignore-scripts` 装好；`prisma generate` 靠 curl 手动下载引擎 + `PRISMA_SCHEMA_ENGINE_BINARY`/`PRISMA_QUERY_ENGINE_LIBRARY` 覆盖才通过。`next build` 本地失败在 `next/font` 拉取 Google Fonts（本机出口问题，与改动无关；服务器 11 天前同布局构建成功，Docker 构建会实测）。
-  待用户点选授权后：先在服务器跑 `deploy/setup-ulife-mailboxes.sh`（标识列、专用 DB 用户、MariaDB 改 0.0.0.0、Dovecot 主用户、.env 变量），再推 main 触发 Drone 部署，随后验 `/admin/mailboxes` 与主用户 IMAP。提交 `5f1b1ef`（feature 分支，未推送）。
+- 待定（需云中君定夺）：两个部署目录问题——GitHub Actions 工作流认 `/home/ubuntu/x-blog` 且每次用 BLOG_ENV 秘密覆盖 .env（无 ULIFE_MAIL_* 变量），而正在跑的服务来自 `/home/ubuntu/projects/x-blog`；若工作流某天跑起来，会把服务换成另一目录的版本且丢邮箱变量。待定是统一目录，还是把 ULIFE_MAIL_* 补进 BLOG_ENV。`fix/master-users-perm` 分支的合并也等这一决定（合 main 会再次触发工作流）。
 - nav feature 已合并进 `main`（`b0deef5`），2026-11-17 部署完成；`/api/nav` 返回 seeded 教育优惠 / EduMails 链接，`/nav` 与 `/admin/nav` 返回 200。
 
 ## Next
