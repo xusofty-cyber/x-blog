@@ -143,3 +143,37 @@ export interface NavCategory {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface UlifeMailbox {
+  email: string;
+  quotaMb: number;
+  active: boolean;
+  createdAt: string | null;
+  museRegistered: boolean;
+  museRegisteredAt: string | null;
+}
+
+export interface UlifeMailboxListResponse {
+  items: UlifeMailbox[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  summary: { total: number; registered: number; unregistered: number };
+}
+
+export interface UlifeMailListItem {
+  uid: number;
+  from: string;
+  subject: string;
+  date: string | null;
+  seen: boolean;
+  messageId: string | null;
+}
+
+export interface UlifeMailDetail extends UlifeMailListItem {
+  to: string;
+  text: string | null;
+  html: string | null;
+  attachments: { index: number; filename: string; contentType: string; size: number }[];
+}

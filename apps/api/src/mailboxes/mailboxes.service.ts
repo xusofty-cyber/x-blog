@@ -1,0 +1,231 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { createPool, type Pool } from 'mysql2/promise';
+import { ImapService } from '../mail/imap.service';
+
+export interface UlifeMailboxRow {
+  email: string;
+  quotaMb: number;
+  active: boolean;
+  createdAt: string | null;
+  museRegistered: boolean;
+  museRegisteredAt: string | null;
+}
+
+export interface MailboxesListResult {
+  items: UlifeMailboxRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  summary: { total: number; registered: number; unregistered: number };
+}
+
+const EMAIL_RE = /^[a-z0-9]{3,8}@ulife\.vip$/;
+
+/**
+ * ulife.vip 正式邮局（MariaDB mailserver.accounts）的后台管理。
+ *
+ * 安全边界：
+ * - 只读邮箱、配额、状态与 Muse 注册标识四类字段，绝不 SELECT 密码列
+ *   （password_plain / password_hash）；数据库用户也只授予这些列的权限。
+ * - 收件查看不走单邮箱密码：用 Dovecot 主用户（master user）登录
+ *   `邮箱*master`，主密码只存在服务器 .env（ULIFE_MAIL_MASTER_PASSWORD）。
+ * - 邮箱地址只接受 ulife.vip 小写本地段，且一律用参数化查询，杜绝注入。
+ */
+@Injectable()
+export class MailboxesService {
+  private readonly logger = new Logger(MailboxesService.name);
+  private pool: Pool | null = null;
+  private poolError: string | null = null;
+
+  constructor(private readonly imap: ImapService) {}
+
+  private getPool(): Pool {
+    if (this.pool) return this.pool;
+    const host = process.env.ULIFE_MAIL_DB_HOST;
+    const user = process.env.ULIFE_MAIL_DB_USER;
+    const password = process.env.ULIFE_MAIL_DB_PASSWORD;
+    if (!host || !user || !password) {
+      throw new BadGatewayException('ulife 邮箱数据库未配置（ULIFE_MAIL_DB_HOST/USER/PASSWORD）');
+    }
+    try {
+      this.pool = createPool({
+        host,
+        port: Number(process.env.ULIFE_MAIL_DB_PORT || 3306),
+        user,
+        password,
+        database: process.env.ULIFE_MAIL_DB_NAME || 'mailserver',
+        connectionLimit: 3,
+        // 列表查询是只读 SELECT + 标识 UPDATE，不需要多语句
+        multipleStatements: false,
+      });
+    } catch (err) {
+      this.poolError = (err as Error)?.message || '创建数据库连接池失败';
+      throw new BadGatewayException(`ulife 邮箱数据库连接失败：${this.poolError}`);
+    }
+    return this.pool;
+  }
+
+  private assertEmail(email: string): void {
+    if (!EMAIL_RE.test(email)) {
+      throw new BadRequestException('邮箱地址不合法，仅支持 ulife.vip 邮箱');
+    }
+  }
+
+  private static toRow(r: any): UlifeMailboxRow {
+    return {
+      email: r.email,
+      quotaMb: Number(r.quota_mb) || 0,
+      active: r.active === 1 || r.active === true,
+      createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
+      museRegistered: r.muse_registered === 1 || r.muse_registered === true,
+      museRegisteredAt: r.muse_registered_at ? new Date(r.muse_registered_at).toISOString() : null,
+    };
+  }
+
+  private static escapeLike(s: string): string {
+    return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+  }
+
+  async listMailboxes(opts: {
+    search?: string;
+    registered?: 'all' | 'registered' | 'unregistered';
+    page: number;
+    pageSize: number;
+  }): Promise<MailboxesListResult> {
+    const pool = this.getPool();
+    const search = (opts.search || '').trim().slice(0, 64);
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    if (search) {
+      conditions.push('email LIKE ? ESCAPE \'\\\'');
+      params.push(`%${MailboxesService.escapeLike(search)}%`);
+    }
+    if (opts.registered === 'registered') conditions.push('muse_registered = 1');
+    if (opts.registered === 'unregistered') conditions.push('muse_registered = 0');
+    const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    const page = Math.max(1, opts.page || 1);
+    const pageSize = Math.min(100, Math.max(1, opts.pageSize || 20));
+    const offset = (page - 1) * pageSize;
+
+    try {
+      const [countRows] = await pool.query(
+        `SELECT COUNT(*) AS total FROM accounts ${where}`,
+        params,
+      );
+      const total = Number((countRows as any[])[0]?.total || 0);
+      const [rows] = await pool.query(
+        'SELECT email, quota_mb, active, created_at, muse_registered, muse_registered_at ' +
+          `FROM accounts ${where} ORDER BY email ASC LIMIT ? OFFSET ?`,
+        [...params, pageSize, offset],
+      );
+      const [summaryRows] = await pool.query(
+        'SELECT COUNT(*) AS total, COALESCE(SUM(muse_registered = 1), 0) AS registered FROM accounts',
+      );
+      const summaryTotal = Number((summaryRows as any[])[0]?.total || 0);
+      const summaryRegistered = Number((summaryRows as any[])[0]?.registered || 0);
+      return {
+        items: (rows as any[]).map(MailboxesService.toRow),
+        total,
+        page,
+        pageSize,
+        totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+        summary: {
+          total: summaryTotal,
+          registered: summaryRegistered,
+          unregistered: summaryTotal - summaryRegistered,
+        },
+      };
+    } catch (err) {
+      this.logger.warn(`ulife 邮箱列表查询失败: ${(err as Error)?.message?.slice(0, 200)}`);
+      throw new BadGatewayException('无法读取 ulife 邮箱列表，请稍后重试');
+    }
+  }
+
+  async setRegistered(email: string, registered: boolean): Promise<UlifeMailboxRow> {
+    this.assertEmail(email);
+    const pool = this.getPool();
+    try {
+      const [result] = await pool.query(
+        'UPDATE accounts SET muse_registered = ?, muse_registered_at = ? WHERE email = ?',
+        [registered ? 1 : 0, registered ? new Date() : null, email],
+      );
+      if ((result as any).affectedRows === 0) {
+        throw new NotFoundException('未找到该 ulife.vip 邮箱');
+      }
+      const [rows] = await pool.query(
+        'SELECT email, quota_mb, active, created_at, muse_registered, muse_registered_at FROM accounts WHERE email = ?',
+        [email],
+      );
+      const row = (rows as any[])[0];
+      if (!row) throw new NotFoundException('未找到该 ulife.vip 邮箱');
+      return MailboxesService.toRow(row);
+    } catch (err) {
+      if (err instanceof NotFoundException) throw err;
+      this.logger.warn(`ulife 邮箱标识更新失败: ${(err as Error)?.message?.slice(0, 200)}`);
+      throw new BadGatewayException('更新 Muse 注册标识失败，请稍后重试');
+    }
+  }
+
+  private async credsFor(email: string) {
+    this.assertEmail(email);
+    const pool = this.getPool();
+    let exists = false;
+    try {
+      const [rows] = await pool.query('SELECT email FROM accounts WHERE email = ? AND active = 1', [email]);
+      exists = (rows as any[]).length > 0;
+    } catch (err) {
+      this.logger.warn(`ulife 邮箱存在性校验失败: ${(err as Error)?.message?.slice(0, 200)}`);
+      throw new BadGatewayException('无法读取 ulife 邮箱列表，请稍后重试');
+    }
+    if (!exists) throw new NotFoundException('未找到该 ulife.vip 邮箱');
+    const masterPassword = process.env.ULIFE_MAIL_MASTER_PASSWORD;
+    if (!masterPassword) {
+      throw new BadGatewayException('ulife 邮箱主用户未配置（ULIFE_MAIL_MASTER_PASSWORD）');
+    }
+    return {
+      imapHost: process.env.ULIFE_MAIL_IMAP_HOST || 'host.docker.internal',
+      imapPort: Number(process.env.ULIFE_MAIL_IMAP_PORT || 993),
+      // Dovecot 主用户登录：<邮箱>*<主用户名>，主密码一次登录任意邮箱
+      username: `${email}*${process.env.ULIFE_MAIL_MASTER_USER || 'master'}`,
+      authCode: masterPassword,
+      // mail.ulife.vip 当前是自签证书，IMAP 先不校验；换 Let's Encrypt 后改为 true
+      rejectUnauthorized: false,
+      label: 'ulife.vip 邮箱',
+    };
+  }
+
+  async listMessages(email: string, page: number, pageSize: number, q?: string) {
+    const creds = await this.credsFor(email);
+    return this.imap.listMessages(creds, page, pageSize, q);
+  }
+
+  async getMessage(email: string, uid: number) {
+    const creds = await this.credsFor(email);
+    return this.imap.getMessage(creds, uid);
+  }
+
+  async markRead(email: string, uid: number) {
+    const creds = await this.credsFor(email);
+    await this.imap.markRead(creds, uid);
+    return { ok: true };
+  }
+
+  async deleteMessage(email: string, uid: number) {
+    const creds = await this.credsFor(email);
+    await this.imap.deleteMessage(creds, uid);
+    return { ok: true };
+  }
+
+  async getAttachment(email: string, uid: number, index: number) {
+    const creds = await this.credsFor(email);
+    return this.imap.getAttachment(creds, uid, index);
+  }
+}

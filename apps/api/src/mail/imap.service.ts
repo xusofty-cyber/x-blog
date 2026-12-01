@@ -7,6 +7,10 @@ export interface MailAccountCredentials {
   imapPort: number;
   username: string;
   authCode: string;
+  /** 报错文案里的邮箱称呼，默认 'QQ 邮箱' */
+  label?: string;
+  /** 是否校验 IMAP 服务器证书；自签证书的内部邮局可传 false，默认 true */
+  rejectUnauthorized?: boolean;
 }
 
 export interface MailListItem {
@@ -51,6 +55,7 @@ export class ImapService {
       port: creds.imapPort,
       secure: creds.imapPort === 993,
       auth: { user: creds.username, pass: creds.authCode },
+      tls: { rejectUnauthorized: creds.rejectUnauthorized ?? true },
       logger: false,
     } as any);
     try {
@@ -58,7 +63,7 @@ export class ImapService {
       return await fn(client);
     } catch (err) {
       this.logger.warn(`IMAP 请求失败: ${(err as Error).message?.slice(0, 200)}`);
-      throw this.mapError(err);
+      throw this.mapError(err, creds.label);
     } finally {
       try {
         await client.logout();
@@ -68,15 +73,15 @@ export class ImapService {
     }
   }
 
-  private mapError(err: unknown): Error {
+  private mapError(err: unknown, label = 'QQ 邮箱'): Error {
     const msg = (err as Error)?.message || '';
     if (
       /AUTHENTICATIONFAILED|Invalid credentials|Invalid login|用户名|密码|授权码/i.test(msg) ||
       (err as any)?.responseCode === 'AUTHENTICATIONFAILED'
     ) {
-      return new UnauthorizedException('QQ IMAP 登录失败，请检查该邮箱是否开启 IMAP 服务与授权码是否正确');
+      return new UnauthorizedException(`${label} IMAP 登录失败，请检查该邮箱是否开启 IMAP 服务与授权码是否正确`);
     }
-    return new BadGatewayException('无法连接 QQ 邮箱，请稍后重试');
+    return new BadGatewayException(`无法连接${label}，请稍后重试`);
   }
 
   async listRecent(
@@ -310,7 +315,7 @@ export class ImapService {
         throw new BadGatewayException('未找到该附件');
       }
       if (att.content && att.content.length > 30 * 1024 * 1024) {
-        throw new BadGatewayException('附件超过 30MB，请直接在 QQ 邮箱里下载');
+        throw new BadGatewayException(`附件超过 30MB，请直接在${creds.label || 'QQ 邮箱'}里下载`);
       }
       return {
         filename: att.filename || `附件${index + 1}`,
