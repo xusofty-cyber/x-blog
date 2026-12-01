@@ -196,8 +196,8 @@ export class MailboxesService {
       // Dovecot 主用户登录：<邮箱>*<主用户名>，主密码一次登录任意邮箱
       username: `${email}*${process.env.ULIFE_MAIL_MASTER_USER || 'master'}`,
       authCode: masterPassword,
-      // mail.ulife.vip 当前是自签证书，IMAP 先不校验；换 Let's Encrypt 后改为 true
-      rejectUnauthorized: false,
+      // mail.ulife.vip 已换 Let's Encrypt，IMAP 校验证书
+      rejectUnauthorized: true,
       label: 'ulife.vip 邮箱',
     };
   }

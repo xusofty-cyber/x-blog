@@ -12,6 +12,8 @@ services:
     # 宿主机 3306 只对内网开放（腾讯云防火墙不放行 3306），数据库用户另限列与来源网段
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      # mail.ulife.vip 指向宿主机桥 IP：IMAP 走域名连 993，TLS 证书校验域名才过
+      - "mail.ulife.vip:172.18.0.1"
     env_file:
       - .env
     volumes:
