@@ -224,6 +224,12 @@ export class MailboxesService {
     return { ok: true };
   }
 
+  async deleteAllMessages(email: string) {
+    const creds = await this.credsFor(email);
+    const result = await this.imap.deleteAllMessages(creds);
+    return { ok: true, deleted: result.deleted, failed: result.failed };
+  }
+
   async getAttachment(email: string, uid: number, index: number) {
     const creds = await this.credsFor(email);
     return this.imap.getAttachment(creds, uid, index);

@@ -58,6 +58,8 @@ export default function AdminMailboxesPage() {
   const [msgQuery, setMsgQuery] = useState('');
   const [msgLoading, setMsgLoading] = useState(false);
   const [msgRefreshNonce, setMsgRefreshNonce] = useState(0);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
   const [detail, setDetail] = useState<UlifeMailDetail | null>(null);
   const [detailUid, setDetailUid] = useState<number | null>(null);
 
@@ -177,6 +179,56 @@ export default function AdminMailboxesPage() {
     }
   };
 
+  // 点邮箱地址即复制到剪贴板
+  const copyEmail = async (email: string) => {
+    try {
+      await navigator.clipboard.writeText(email);
+    } catch {
+      // 兜底：剪贴板 API 不可用时用传统方式复制
+      const ta = document.createElement('textarea');
+      ta.value = email;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedEmail(email);
+    window.setTimeout(() => {
+      setCopiedEmail((cur) => (cur === email ? null : cur));
+    }, 1500);
+  };
+
+  const deleteAllMessages = async () => {
+    if (!selectedEmail || msgTotal === 0 || deletingAll) return;
+    if (
+      !confirm(
+        `确定删除 ${selectedEmail} 的全部邮件吗？共 ${msgTotal} 封，不限于当前搜索结果，删除后无法恢复，可释放 Oracle 上的存储空间。`,
+      )
+    )
+      return;
+    setDeletingAll(true);
+    setError('');
+    try {
+      const res = await apiFetch<{ ok: boolean; deleted: number; failed: { uid: number; error: string }[] }>(
+        `/api/mailboxes/${encodeURIComponent(selectedEmail)}/messages`,
+        { method: 'DELETE' },
+      );
+      setDetail(null);
+      setDetailUid(null);
+      setMsgPage(1);
+      setMsgRefreshNonce((n) => n + 1);
+      setNotice(
+        res.failed.length > 0
+          ? `已删除 ${res.deleted} 封邮件，${res.failed.length} 封删除失败`
+          : `已删除 ${res.deleted} 封邮件`,
+      );
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setDeletingAll(false);
+    }
+  };
+
   const deleteMessage = async (uid: number) => {
     if (!selectedEmail || !confirm('确定删除这封邮件吗？')) return;
     try {
@@ -255,6 +307,13 @@ export default function AdminMailboxesPage() {
                 className="rounded-btn border border-border px-3 py-1.5 text-xs hover:bg-muted disabled:opacity-50"
               >
                 {msgLoading ? '刷新中…' : '刷新'}
+              </button>
+              <button
+                disabled={msgLoading || deletingAll || msgTotal === 0}
+                onClick={deleteAllMessages}
+                className="rounded-btn border border-red-200 px-3 py-1.5 text-xs text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50"
+              >
+                {deletingAll ? '删除中…' : '删除全部'}
               </button>
               <button
                 onClick={closeInbox}
@@ -414,7 +473,7 @@ export default function AdminMailboxesPage() {
         <h1 className="text-2xl font-bold text-foreground">ulife 邮箱</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           ulife.vip 正式邮局的 1000 个邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
-          主用户登录，不读单邮箱密码）；“Muse 注册”一列标记该邮箱是否已经注册过 Muse，点按钮即可切换。
+          主用户登录，不读单邮箱密码）；点邮箱地址可复制；“Muse 注册”一列标记该邮箱是否已经注册过 Muse，点按钮即可切换。
           列表里不显示任何邮箱密码。
         </p>
       </div>
@@ -480,7 +539,19 @@ export default function AdminMailboxesPage() {
                 {mailboxes.map((m) => (
                   <Fragment key={m.email}>
                     <tr className="border-b border-border last:border-0">
-                    <td className="py-2.5 pr-3 font-medium break-all">{m.email}</td>
+                    <td className="py-2.5 pr-3 font-medium break-all">
+                      <button
+                        type="button"
+                        title="点击复制邮箱地址"
+                        onClick={() => copyEmail(m.email)}
+                        className="text-left hover:text-blue-600 hover:underline"
+                      >
+                        {m.email}
+                        {copiedEmail === m.email && (
+                          <span className="ml-2 text-xs font-normal text-emerald-600">已复制</span>
+                        )}
+                      </button>
+                    </td>
                     <td className="py-2.5 pr-3 text-muted-foreground">{m.quotaMb} MB</td>
                     <td className="py-2.5 pr-3 text-muted-foreground">
                       {m.createdAt ? new Date(m.createdAt).toLocaleDateString('zh-CN') : '—'}

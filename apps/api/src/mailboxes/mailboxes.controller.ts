@@ -70,6 +70,11 @@ export class MailboxesController {
     return this.mailboxesService.markRead(email, parseInt(uidRaw, 10));
   }
 
+  @Delete(':email/messages')
+  deleteAllMessages(@Param('email') email: string) {
+    return this.mailboxesService.deleteAllMessages(email);
+  }
+
   @Delete(':email/messages/:uid')
   deleteMessage(@Param('email') email: string, @Param('uid') uidRaw: string) {
     return this.mailboxesService.deleteMessage(email, parseInt(uidRaw, 10));

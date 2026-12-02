@@ -298,6 +298,37 @@ export class ImapService {
     });
   }
 
+  /**
+   * 删除收件箱全部邮件：一次 IMAP 连接内先搜全部 UID 再逐封删
+   * （打上 \\Deleted 再按 UID 清除；Dovecot maildir 里文件随即移除、释放磁盘空间）。
+   * 一封失败（例如已被删、UID 不存在）不中断其余的，结果里逐封说明。
+   */
+  async deleteAllMessages(
+    creds: MailAccountCredentials,
+  ): Promise<{ deleted: number; failed: { uid: number; error: string }[] }> {
+    return this.withClient(creds, async (client) => {
+      await client.mailboxOpen('INBOX');
+      const found = await client.search({ all: true }, { uid: true });
+      const uids: number[] = Array.isArray(found) ? [...found] : [];
+      let deleted = 0;
+      const failed: { uid: number; error: string }[] = [];
+      for (const uid of uids) {
+        try {
+          await client.messageFlagsAdd(uid, ['\\Deleted'], { uid: true });
+          const ok = await client.messageDelete(uid, { uid: true });
+          if (ok === false) {
+            failed.push({ uid, error: '未找到该邮件，可能已被删除' });
+          } else {
+            deleted += 1;
+          }
+        } catch (err) {
+          failed.push({ uid, error: (err as Error)?.message?.slice(0, 120) || '删除失败' });
+        }
+      }
+      return { deleted, failed };
+    });
+  }
+
   async getAttachment(
     creds: MailAccountCredentials,
     uid: number,

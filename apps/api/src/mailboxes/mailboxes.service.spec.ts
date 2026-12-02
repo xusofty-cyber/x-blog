@@ -15,6 +15,7 @@ describe('MailboxesService', () => {
     getMessage: jest.fn(),
     markRead: jest.fn(),
     deleteMessage: jest.fn(),
+    deleteAllMessages: jest.fn(),
     getAttachment: jest.fn(),
   };
 
@@ -111,6 +112,16 @@ describe('MailboxesService', () => {
     expect(creds.imapPort).toBe(993);
     // 存在性校验的 SQL 不含密码列
     expect(String(queryMock.mock.calls[0][0])).not.toMatch(/password_plain|password_hash/);
+  });
+
+  it('删除全部：用 Dovecot 主用户登录，返回删除数', async () => {
+    queryMock.mockResolvedValueOnce([[{ email: 'new@ulife.vip' }]]);
+    imapMock.deleteAllMessages.mockResolvedValueOnce({ deleted: 3, failed: [] });
+    const res = await service().deleteAllMessages('new@ulife.vip');
+    expect(res).toEqual({ ok: true, deleted: 3, failed: [] });
+    const creds = imapMock.deleteAllMessages.mock.calls[0][0];
+    expect(creds.username).toBe('new@ulife.vip*master');
+    expect(creds.authCode).toBe('master-pass');
   });
 
   it('收件查看：不存在的邮箱报 404，不连 IMAP', async () => {
