@@ -39,7 +39,7 @@
 
 ## Last verification
 
-- `2026-12-02`: yeah.net release — Actions run `082f93c` “Deploy x-blog” completed + success; Oracle clone HEAD `082f93c`, health ok, `/admin/mail` 200, mail counts still 16/43/1056, `imap.yeah.net` present in live api dist + web chunks. Local `test:api` 12/13 suites, 73/73 tests passed (only pre-existing failure: `mailboxes.service.spec.ts` needs `mysql2`, not installed locally); web `tsc --noEmit` passed.
+- `2026-12-03`: ulife 邮箱后台两处调整（`fix/mailboxes-inline-inbox`）：侧栏“ulife 邮箱”移到“邮箱管理”正下方（分组列表排在其后）；`/admin/mailboxes` 点“查看收件”在该账号行下方行内展开收件箱（再点收起），标题旁加“刷新”按钮（回第 1 页重新拉取）；翻页/筛选/搜索时自动收起收件箱。本地 `tsc --noEmit` 与 `build:web` 通过；部署后核对健康与邮箱数不变。
 - `2026-11-17`: nav release — `npm run test:api` passed (`11 passed, 11 total` suites; `69 passed, 69 total` tests including new `nav.service.spec.ts` 7 tests); `npm run build:web` passed (`/nav` dynamic, `/admin/nav` static, lint & typecheck passed); production deploy log ends “Deployment completed successfully”, new containers up, `/api/nav` public 200 with seeded link, admin mutations unauthenticated 401.
 - `2026-11-11`: `prisma validate` & `prisma generate` passed; `npm run test:api` passed (`9 passed, 9 total` suites; `59 passed, 59 total` tests including `perks-parsers.spec.ts` and `perks.service.spec.ts`); `npm run build:api` passed; `npm run build:web` passed (`13/13` pages compiled, lint & typecheck passed).
 - Evidence lives in `gate/feature_list.json` (the `evidence` field) and

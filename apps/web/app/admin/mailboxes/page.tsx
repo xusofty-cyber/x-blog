@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import type {
   UlifeMailbox,
@@ -22,6 +22,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     const msg = (data as { message?: string | string[] }).message;
     throw new Error(Array.isArray(msg) ? msg.join('；') : msg || '请求失败');
   }
+
   return (await res.json()) as T;
 }
 
@@ -56,6 +57,7 @@ export default function AdminMailboxesPage() {
   const [msgQueryInput, setMsgQueryInput] = useState('');
   const [msgQuery, setMsgQuery] = useState('');
   const [msgLoading, setMsgLoading] = useState(false);
+  const [msgRefreshNonce, setMsgRefreshNonce] = useState(0);
   const [detail, setDetail] = useState<UlifeMailDetail | null>(null);
   const [detailUid, setDetailUid] = useState<number | null>(null);
 
@@ -105,9 +107,28 @@ export default function AdminMailboxesPage() {
 
   useEffect(() => {
     if (selectedEmail) loadMessages(selectedEmail, msgPage, msgQuery);
-  }, [selectedEmail, msgPage, msgQuery, loadMessages]);
+  }, [selectedEmail, msgPage, msgQuery, msgRefreshNonce, loadMessages]);
+
+  const closeInbox = () => {
+    setSelectedEmail(null);
+    setMessages([]);
+    setDetail(null);
+    setDetailUid(null);
+  };
+
+  // 刷新：回到第 1 页重新拉取，点刷新即能看到最新收到的邮件
+  const refreshInbox = () => {
+    if (!selectedEmail) return;
+    setMsgPage(1);
+    setMsgRefreshNonce((n) => n + 1);
+  };
 
   const openInbox = (email: string) => {
+    // 再点一次同一行即收起
+    if (selectedEmail === email) {
+      closeInbox();
+      return;
+    }
     setSelectedEmail(email);
     setMsgPage(1);
     setMsgQuery('');
@@ -195,6 +216,7 @@ export default function AdminMailboxesPage() {
   };
 
   const applySearch = () => {
+    closeInbox();
     setPage(1);
     setSearch(searchInput);
   };
@@ -203,6 +225,7 @@ export default function AdminMailboxesPage() {
     <button
       key={f}
       onClick={() => {
+        closeInbox();
         setFilter(f);
         setPage(1);
       }}
@@ -216,141 +239,7 @@ export default function AdminMailboxesPage() {
     </button>
   );
 
-  return (
-    <div className="space-y-8 max-w-6xl">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">ulife 邮箱</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          ulife.vip 正式邮局的 1000 个邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
-          主用户登录，不读单邮箱密码）；“Muse 注册”一列标记该邮箱是否已经注册过 Muse，点按钮即可切换。
-          列表里不显示任何邮箱密码。
-        </p>
-      </div>
-
-      {error && (
-        <div className="rounded-xl bg-red-50 dark:bg-red-950/40 p-4 border border-red-200 dark:border-red-900/60 text-sm text-red-700 dark:text-red-300">
-          {error}{' '}
-          {error.includes('401') && (
-            <Link href="/admin/login" className="underline font-semibold">
-              去重新登录
-            </Link>
-          )}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 p-4 border border-emerald-200 dark:border-emerald-900/60 text-sm text-emerald-700 dark:text-emerald-300">
-          {notice}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        {filterButton('all', '全部', summary.total, filter === 'all')}
-        {filterButton('registered', '已注册 Muse', summary.registered, filter === 'registered')}
-        {filterButton('unregistered', '未注册 Muse', summary.unregistered, filter === 'unregistered')}
-        <div className="ml-auto flex gap-2">
-          <input
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') applySearch();
-            }}
-            placeholder="搜索邮箱，例如 new"
-            maxLength={64}
-            className="rounded-btn border border-border px-3 py-2 text-sm bg-background w-56"
-          />
-          <button
-            onClick={applySearch}
-            className="rounded-btn border border-border px-4 py-2 text-sm bg-background hover:bg-muted"
-          >
-            搜索
-          </button>
-        </div>
-      </div>
-
-      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
-        {isLoading ? (
-          <p className="text-sm text-muted-foreground">加载中…</p>
-        ) : mailboxes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">没有符合条件的邮箱。</p>
-        ) : (
-          <>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-muted-foreground border-b border-border">
-                  <th className="py-2 pr-3 font-medium">邮箱</th>
-                  <th className="py-2 pr-3 font-medium">配额</th>
-                  <th className="py-2 pr-3 font-medium">创建时间</th>
-                  <th className="py-2 pr-3 font-medium">Muse 注册</th>
-                  <th className="py-2 font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {mailboxes.map((m) => (
-                  <tr key={m.email} className="border-b border-border last:border-0">
-                    <td className="py-2.5 pr-3 font-medium break-all">{m.email}</td>
-                    <td className="py-2.5 pr-3 text-muted-foreground">{m.quotaMb} MB</td>
-                    <td className="py-2.5 pr-3 text-muted-foreground">
-                      {m.createdAt ? new Date(m.createdAt).toLocaleDateString('zh-CN') : '—'}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      {m.museRegistered ? (
-                        <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-xs font-semibold">
-                          已注册
-                          {m.museRegisteredAt
-                            ? ` · ${new Date(m.museRegisteredAt).toLocaleDateString('zh-CN')}`
-                            : ''}
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-muted text-muted-foreground px-2.5 py-0.5 text-xs">
-                          未注册
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 whitespace-nowrap">
-                      <button
-                        onClick={() => openInbox(m.email)}
-                        className="mr-3 text-blue-600 hover:underline"
-                      >
-                        查看收件
-                      </button>
-                      <button
-                        disabled={busy}
-                        onClick={() => toggleRegistered(m)}
-                        className="text-blue-600 hover:underline disabled:opacity-50"
-                      >
-                        {m.museRegistered ? '取消标记' : '标记已注册'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
-              <span>
-                共 {total} 个邮箱，第 {page} / {totalPages || 1} 页
-              </span>
-              <div className="flex gap-2">
-                <button
-                  disabled={page <= 1}
-                  onClick={() => setPage(page - 1)}
-                  className="rounded-btn border border-border px-3 py-1.5 disabled:opacity-50"
-                >
-                  上一页
-                </button>
-                <button
-                  disabled={page >= totalPages}
-                  onClick={() => setPage(page + 1)}
-                  className="rounded-btn border border-border px-3 py-1.5 disabled:opacity-50"
-                >
-                  下一页
-                </button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-
-      {selectedEmail && (
+  const inboxPanel = selectedEmail ? (
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -359,16 +248,21 @@ export default function AdminMailboxesPage() {
                 共 {msgTotal} 封。邮件按需从邮局拉取，不存入博客数据库；正文在沙箱 iframe 里显示。
               </p>
             </div>
-            <button
-              onClick={() => {
-                setSelectedEmail(null);
-                setMessages([]);
-                setDetail(null);
-              }}
-              className="shrink-0 rounded-btn border border-border px-3 py-1.5 text-xs hover:bg-muted"
-            >
-              关闭收件箱
-            </button>
+            <div className="flex shrink-0 gap-2">
+              <button
+                disabled={msgLoading}
+                onClick={refreshInbox}
+                className="rounded-btn border border-border px-3 py-1.5 text-xs hover:bg-muted disabled:opacity-50"
+              >
+                {msgLoading ? '刷新中…' : '刷新'}
+              </button>
+              <button
+                onClick={closeInbox}
+                className="rounded-btn border border-border px-3 py-1.5 text-xs hover:bg-muted"
+              >
+                关闭收件箱
+              </button>
+            </div>
           </div>
 
           <div className="mt-4 flex gap-2">
@@ -512,7 +406,157 @@ export default function AdminMailboxesPage() {
             </div>
           </div>
         </div>
+  ) : null;
+
+  return (
+    <div className="space-y-8 max-w-6xl">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">ulife 邮箱</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          ulife.vip 正式邮局的 1000 个邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
+          主用户登录，不读单邮箱密码）；“Muse 注册”一列标记该邮箱是否已经注册过 Muse，点按钮即可切换。
+          列表里不显示任何邮箱密码。
+        </p>
+      </div>
+
+      {error && (
+        <div className="rounded-xl bg-red-50 dark:bg-red-950/40 p-4 border border-red-200 dark:border-red-900/60 text-sm text-red-700 dark:text-red-300">
+          {error}{' '}
+          {error.includes('401') && (
+            <Link href="/admin/login" className="underline font-semibold">
+              去重新登录
+            </Link>
+          )}
+        </div>
       )}
+      {notice && (
+        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 p-4 border border-emerald-200 dark:border-emerald-900/60 text-sm text-emerald-700 dark:text-emerald-300">
+          {notice}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {filterButton('all', '全部', summary.total, filter === 'all')}
+        {filterButton('registered', '已注册 Muse', summary.registered, filter === 'registered')}
+        {filterButton('unregistered', '未注册 Muse', summary.unregistered, filter === 'unregistered')}
+        <div className="ml-auto flex gap-2">
+          <input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') applySearch();
+            }}
+            placeholder="搜索邮箱，例如 new"
+            maxLength={64}
+            className="rounded-btn border border-border px-3 py-2 text-sm bg-background w-56"
+          />
+          <button
+            onClick={applySearch}
+            className="rounded-btn border border-border px-4 py-2 text-sm bg-background hover:bg-muted"
+          >
+            搜索
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+        {isLoading ? (
+          <p className="text-sm text-muted-foreground">加载中…</p>
+        ) : mailboxes.length === 0 ? (
+          <p className="text-sm text-muted-foreground">没有符合条件的邮箱。</p>
+        ) : (
+          <>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-muted-foreground border-b border-border">
+                  <th className="py-2 pr-3 font-medium">邮箱</th>
+                  <th className="py-2 pr-3 font-medium">配额</th>
+                  <th className="py-2 pr-3 font-medium">创建时间</th>
+                  <th className="py-2 pr-3 font-medium">Muse 注册</th>
+                  <th className="py-2 font-medium">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mailboxes.map((m) => (
+                  <Fragment key={m.email}>
+                    <tr className="border-b border-border last:border-0">
+                    <td className="py-2.5 pr-3 font-medium break-all">{m.email}</td>
+                    <td className="py-2.5 pr-3 text-muted-foreground">{m.quotaMb} MB</td>
+                    <td className="py-2.5 pr-3 text-muted-foreground">
+                      {m.createdAt ? new Date(m.createdAt).toLocaleDateString('zh-CN') : '—'}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      {m.museRegistered ? (
+                        <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-xs font-semibold">
+                          已注册
+                          {m.museRegisteredAt
+                            ? ` · ${new Date(m.museRegisteredAt).toLocaleDateString('zh-CN')}`
+                            : ''}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-muted text-muted-foreground px-2.5 py-0.5 text-xs">
+                          未注册
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 whitespace-nowrap">
+                      <button
+                        onClick={() => openInbox(m.email)}
+                        className="mr-3 text-blue-600 hover:underline"
+                      >
+                        {selectedEmail === m.email ? '收起' : '查看收件'}
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => toggleRegistered(m)}
+                        className="text-blue-600 hover:underline disabled:opacity-50"
+                      >
+                        {m.museRegistered ? '取消标记' : '标记已注册'}
+                      </button>
+                    </td>
+                    </tr>
+                    {selectedEmail === m.email && (
+                      <tr className="border-b border-border">
+                        <td colSpan={5} className="px-1 py-4">
+                          {inboxPanel}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+            <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
+              <span>
+                共 {total} 个邮箱，第 {page} / {totalPages || 1} 页
+              </span>
+              <div className="flex gap-2">
+                <button
+                  disabled={page <= 1}
+                  onClick={() => {
+                    closeInbox();
+                    setPage(page - 1);
+                  }}
+                  className="rounded-btn border border-border px-3 py-1.5 disabled:opacity-50"
+                >
+                  上一页
+                </button>
+                <button
+                  disabled={page >= totalPages}
+                  onClick={() => {
+                    closeInbox();
+                    setPage(page + 1);
+                  }}
+                  className="rounded-btn border border-border px-3 py-1.5 disabled:opacity-50"
+                >
+                  下一页
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
     </div>
   );
 }

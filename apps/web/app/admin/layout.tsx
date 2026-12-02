@@ -138,6 +138,9 @@ function AdminLayoutInner({
                 : pathname.startsWith(item.href);
 
               if (item.href === '/admin/mail') {
+                // “ulife 邮箱”紧贴在“邮箱管理”下方渲染，展开的邮箱分组列表排在它之后，
+                // 避免它被很长的分组列表顶到侧栏最底部
+                const ulifeActive = pathname.startsWith('/admin/mailboxes');
                 return (
                   <div key={item.href}>
                     <button
@@ -154,6 +157,16 @@ function AdminLayoutInner({
                       </span>
                       <span aria-hidden>{mailListExpanded ? '▾' : '▸'}</span>
                     </button>
+                    <Link
+                      href="/admin/mailboxes"
+                      className={`mt-1 flex items-center px-4 py-2.5 text-sm font-medium rounded-btn transition-colors duration-200 ${
+                        ulifeActive
+                          ? 'bg-zinc-800 text-white font-semibold'
+                          : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'
+                      }`}
+                    >
+                      ulife 邮箱
+                    </Link>
                     {mailListExpanded && (
                       <div className="mt-1 ml-2 space-y-3 pr-1">
                         <button
@@ -238,6 +251,11 @@ function AdminLayoutInner({
                     )}
                   </div>
                 );
+              }
+
+              if (item.href === '/admin/mailboxes') {
+                // 已在“邮箱管理”下方单独渲染，这里跳过，避免重复出现
+                return null;
               }
 
               return (
