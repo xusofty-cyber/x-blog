@@ -39,7 +39,8 @@
 
 ## Last verification
 
-- `2026-12-03`: ulife 邮箱后台两处调整（`fix/mailboxes-inline-inbox`）：侧栏“ulife 邮箱”移到“邮箱管理”正下方（分组列表排在其后）；`/admin/mailboxes` 点“查看收件”在该账号行下方行内展开收件箱（再点收起），标题旁加“刷新”按钮（回第 1 页重新拉取）；翻页/筛选/搜索时自动收起收件箱。本地 `tsc --noEmit` 与 `build:web` 通过；部署后核对健康与邮箱数不变。
+- `2026-12-03`: ulife 邮箱后台两处调整（`fix/mailboxes-inline-inbox`，`0719c3c` 已推 main，Actions 完成且成功）：侧栏“ulife 邮箱”移到“邮箱管理”正下方（分组列表排在其后）；`/admin/mailboxes` 点“查看收件”在该账号行下方行内展开收件箱（再点收起），标题旁加“刷新”按钮（回第 1 页重新拉取）；翻页/筛选/搜索时自动收起收件箱。本地 `tsc --noEmit` 与 `build:web` 通过；Oracle 核对：HEAD `0719c3c`，健康 ok，`/admin/mailboxes` 200，新 chunk 含“刷新中”，邮箱数 17/44/1122 不变。
+- `2026-12-03`: ulife 收件箱“删除全部”+ 点邮箱地址复制（`feature/mailboxes-delete-all`，`714e22d` 已推 main，Actions 完成且成功）：后端 `DELETE /api/mailboxes/:email/messages`（一次 IMAP 连接搜全部 UID 逐封删并清除，释放 maildir 空间；逐封记结果），前端收件箱标题旁加红色“删除全部”（先确认，写明封数与不可恢复；空收件箱时禁用），点邮箱地址复制并显示“已复制”。本地全量 `test:api` 13 套件 81 测全过（含新增删除全部单测；此前 `mailboxes.service.spec.ts` 因本地缺 mysql2 失败，补装后通过）、`tsc --noEmit` 与 `build:web` 通过；Oracle 核对：HEAD `714e22d`，健康 ok，删除全部路由未登录 401（非 404），邮箱数仍 17/44/1122。
 - `2026-11-17`: nav release — `npm run test:api` passed (`11 passed, 11 total` suites; `69 passed, 69 total` tests including new `nav.service.spec.ts` 7 tests); `npm run build:web` passed (`/nav` dynamic, `/admin/nav` static, lint & typecheck passed); production deploy log ends “Deployment completed successfully”, new containers up, `/api/nav` public 200 with seeded link, admin mutations unauthenticated 401.
 - `2026-11-11`: `prisma validate` & `prisma generate` passed; `npm run test:api` passed (`9 passed, 9 total` suites; `59 passed, 59 total` tests including `perks-parsers.spec.ts` and `perks.service.spec.ts`); `npm run build:api` passed; `npm run build:web` passed (`13/13` pages compiled, lint & typecheck passed).
 - Evidence lives in `gate/feature_list.json` (the `evidence` field) and
