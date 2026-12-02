@@ -20,18 +20,44 @@ function publicGroup(g: any) {
 
 // 服务商由邮箱域名推断，不新增数据库迁移：
 // - @163.com -> imap.163.com（网易 163，客户端授权密码，非登录密码）
+// - @yeah.net -> imap.yeah.net（网易 yeah.net，客户端授权密码，非登录密码）
 // - QQ 系（@qq.com、@foxmail.com）-> imap.qq.com，与之前保持一致
-// 163 分组与 QQ 分组绝不能混在一个组里，否则共用一个授权码时必有一方登录失败。
-function imapHostForEmail(email: string): string {
-  return email.trim().toLowerCase().endsWith('@163.com') ? 'imap.163.com' : 'imap.qq.com';
+// 163 / yeah.net 分组与 QQ 分组绝不能混在一个组里，否则共用一个授权码时必有一方登录失败。
+export function imapHostForEmail(email: string): string {
+  const e = email.trim().toLowerCase();
+  if (e.endsWith('@163.com')) return 'imap.163.com';
+  if (e.endsWith('@yeah.net')) return 'imap.yeah.net';
+  return 'imap.qq.com';
 }
 
 function is163Email(email: string): boolean {
   return email.trim().toLowerCase().endsWith('@163.com');
 }
 
+export function isYeahEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith('@yeah.net');
+}
+
 function is163Mailbox(m: any): boolean {
   return m.mailboxType === '163' || is163Email(m.email);
+}
+
+function isYeahMailbox(m: any): boolean {
+  return m.mailboxType === 'yeah' || isYeahEmail(m.email);
+}
+
+// 邮箱所属服务商：qq / 163 / yeah（yeah.net）
+export function providerOf(email: string): 'qq' | '163' | 'yeah' {
+  const e = email.trim().toLowerCase();
+  if (e.endsWith('@163.com')) return '163';
+  if (e.endsWith('@yeah.net')) return 'yeah';
+  return 'qq';
+}
+
+export function providerOfMailbox(m: any): 'qq' | '163' | 'yeah' {
+  if (m.mailboxType === '163' || is163Email(m.email)) return '163';
+  if (m.mailboxType === 'yeah' || isYeahEmail(m.email)) return 'yeah';
+  return 'qq';
 }
 
 @Injectable()
@@ -85,12 +111,18 @@ export class MailService {
     const email = dto.email.trim().toLowerCase();
     const existing = await this.prisma.mailAccount.findUnique({ where: { email } });
     if (existing) throw new ConflictException('该邮箱已经添加过');
-    // 类型与域名必须一致，防止把 163 邮箱建进 QQ 组（或反之），否则共用授权码必失败
+    // 类型与域名必须一致，防止把 163 / yeah.net 邮箱建进 QQ 组（或反之），否则共用授权码必失败
     if (dto.mailboxType === '163' && !is163Email(email)) {
       throw new BadRequestException('163 类型的邮箱必须以 @163.com 结尾');
     }
     if (dto.mailboxType !== '163' && is163Email(email)) {
       throw new BadRequestException('163 邮箱请用 163 类型新建分组，不能放进 QQ 分组');
+    }
+    if (dto.mailboxType === 'yeah' && !isYeahEmail(email)) {
+      throw new BadRequestException('yeah.net 类型的邮箱必须以 @yeah.net 结尾');
+    }
+    if (dto.mailboxType !== 'yeah' && isYeahEmail(email)) {
+      throw new BadRequestException('yeah.net 邮箱请用 yeah.net 类型新建分组，不能放进 QQ 分组');
     }
     const creds = { imapHost: imapHostForEmail(email), imapPort: 993, username: email, authCode: dto.authCode.trim() };
     // 先测 IMAP 登录，通了才保存；失败时不落库，避免存错授权码
@@ -162,14 +194,22 @@ export class MailService {
   async addMailbox(groupId: string, dto: AddMailboxDto) {
     const group = await this.getGroupOrThrow(groupId);
     const groupIs163 = group.mailAccounts.some((m: any) => is163Mailbox(m));
-    // 163 分组只能有 1 个邮箱，且不能与 QQ 邮箱混组；QQ 分组最多 3 个、每类型一个
-    if (groupIs163) {
-      if (dto.mailboxType !== '163' || group.mailAccounts.length >= 1) {
-        throw new BadRequestException('163 分组只能有 1 个邮箱，不能再加其他邮箱');
+    const groupIsYeah = group.mailAccounts.some((m: any) => isYeahMailbox(m));
+    const groupProvider = groupIs163 ? '163' : groupIsYeah ? 'yeah' : 'qq';
+    const groupIsSingle = groupProvider !== 'qq';
+    // 163 / yeah.net 分组只能有 1 个邮箱，且不能与 QQ 邮箱混组；QQ 分组最多 3 个、每类型一个
+    if (groupIsSingle) {
+      if (dto.mailboxType !== groupProvider || group.mailAccounts.length >= 1) {
+        throw new BadRequestException(
+          `${groupProvider === '163' ? '163' : 'yeah.net'} 分组只能有 1 个邮箱，不能再加其他邮箱`,
+        );
       }
     } else {
       if (dto.mailboxType === '163') {
         throw new BadRequestException('163 邮箱请新建 163 分组，不能加进 QQ 分组');
+      }
+      if (dto.mailboxType === 'yeah') {
+        throw new BadRequestException('yeah.net 邮箱请新建 yeah.net 分组，不能加进 QQ 分组');
       }
       if (group.mailAccounts.length >= 3) {
         throw new BadRequestException('一个 QQ 最多配置 3 个邮箱');
@@ -181,7 +221,7 @@ export class MailService {
     const email = dto.email.trim().toLowerCase();
     const existing = await this.prisma.mailAccount.findUnique({ where: { email } });
     if (existing) throw new ConflictException('该邮箱已经添加过');
-    if (groupIs163 !== is163Email(email)) {
+    if (groupProvider !== providerOf(email)) {
       throw new BadRequestException('不能把不同服务商的邮箱加进同一个分组');
     }
     // 新邮箱共用该组的总授权码，不再单独填授权码
@@ -225,8 +265,8 @@ export class MailService {
       if (siblings.some((m: any) => m.id !== id && m.mailboxType === dto.mailboxType)) {
         throw new BadRequestException('该组下已有同类型的邮箱');
       }
-      // 不能把类型改成不同服务商的类型（QQ <-> 163），否则共用授权码必失败
-      if ((dto.mailboxType === '163') !== is163Mailbox(account)) {
+      // 不能把类型改成不同服务商的类型（QQ <-> 163 <-> yeah.net），否则共用授权码必失败
+      if (providerOfMailbox({ mailboxType: dto.mailboxType, email: account.email }) !== providerOfMailbox(account)) {
         throw new BadRequestException('不能把邮箱类型改成不同服务商的类型，请删除后按新服务商重新添加');
       }
       data.mailboxType = dto.mailboxType;
@@ -234,7 +274,7 @@ export class MailService {
     // 邮箱变了才重测 IMAP，用该组的总授权码测；只改类型不重测
     if (newEmail !== account.email) {
       // 不能把邮箱改成不同服务商的邮箱
-      if (is163Email(newEmail) !== is163Mailbox(account)) {
+      if (providerOf(newEmail) !== providerOfMailbox(account)) {
         throw new BadRequestException('不能把邮箱改成不同服务商的邮箱，请删除后按新服务商重新添加');
       }
       const group = await this.prisma.qqGroup.findUnique({ where: { id: account.qqGroupId } });

@@ -24,6 +24,7 @@ export function mailboxTypeLabel(t: string): string {
   if (t === 'foxmail') return 'Foxmail';
   if (t === 'letter') return '字母';
   if (t === '163') return '163';
+  if (t === 'yeah') return 'yeah.net';
   return '数字';
 }
 

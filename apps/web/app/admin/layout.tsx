@@ -180,16 +180,16 @@ function AdminLayoutInner({
                           // 点分组标题即查看数字邮箱（没有数字邮箱的组则查看该组第一个邮箱）
                           const numericMailbox = g.mailboxes.find((m) => m.mailboxType === 'numeric');
                           const defaultMailbox = numericMailbox ?? g.mailboxes[0];
-                          // 163 分组只有 1 个邮箱，分组标题已代表它，不再在下方重复列一行
+                          // 163 / yeah.net 分组只有 1 个邮箱，分组标题已代表它，不再在下方重复列一行
                           const visibleMailboxes = g.mailboxes.filter(
-                            (m) => m.mailboxType !== 'numeric' && m.mailboxType !== '163',
+                            (m) => m.mailboxType !== 'numeric' && m.mailboxType !== '163' && m.mailboxType !== 'yeah',
                           );
                           return (
                             <div key={g.id} className="rounded-btn bg-zinc-900/60 p-2">
                               <div className="flex items-center justify-between gap-2">
                                 <button
                                   type="button"
-                                  title={g.mailboxes.some((m) => m.mailboxType === '163') ? '点击查看 163 邮箱' : numericMailbox ? '点击查看数字邮箱' : '点击查看该组的邮箱'}
+                                  title={g.mailboxes.some((m) => m.mailboxType === '163') ? '点击查看 163 邮箱' : g.mailboxes.some((m) => m.mailboxType === 'yeah') ? '点击查看 yeah.net 邮箱' : numericMailbox ? '点击查看数字邮箱' : '点击查看该组的邮箱'}
                                   onClick={() => defaultMailbox && openMailbox(defaultMailbox.id)}
                                   className={`flex-1 min-w-0 text-left rounded px-1.5 py-1 text-xs font-semibold truncate ${
                                     defaultMailbox && selectedMailboxId === defaultMailbox.id

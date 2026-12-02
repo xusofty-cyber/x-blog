@@ -310,7 +310,9 @@ export default function AdminMailPage() {
       setSuccessMessage(
         newType === '163'
           ? '已添加该 163 邮箱，IMAP 登录测试通过，左侧列表里可以切换它的邮箱'
-          : '已添加该 QQ，IMAP 登录测试通过，左侧列表里可以切换它的邮箱',
+          : newType === 'yeah'
+            ? '已添加该 yeah.net 邮箱，IMAP 登录测试通过，左侧列表里可以切换它的邮箱'
+            : '已添加该 QQ，IMAP 登录测试通过，左侧列表里可以切换它的邮箱',
       );
       await refreshGroups();
     } catch (err) {
@@ -610,8 +612,8 @@ export default function AdminMailPage() {
       <div>
         <h1 className="text-2xl font-bold text-foreground">邮箱管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          左侧“邮箱管理”最上方有“全部新邮件”，一次看所有邮箱在选定时间范围内的新邮件，不用逐个点邮箱；也可以在下方按分组点单个邮箱查看。QQ 分组点分组标题查看数字邮箱（数字邮箱就是 QQ 号，不再单列一行），点字母或 Foxmail 行查看对应邮箱；163 分组只有一个邮箱，点分组标题即查看它；点“邮箱管理”可以把列表收起来或展开。
-          一个 QQ 的数字、字母、Foxmail 三个邮箱共用一个总授权码；163 分组只能有 1 个邮箱，用它自己的客户端授权密码，不能和 QQ 邮箱混在一个分组里。邮件可以删除，删除前会二次确认。
+          左侧“邮箱管理”最上方有“全部新邮件”，一次看所有邮箱在选定时间范围内的新邮件，不用逐个点邮箱；也可以在下方按分组点单个邮箱查看。QQ 分组点分组标题查看数字邮箱（数字邮箱就是 QQ 号，不再单列一行），点字母或 Foxmail 行查看对应邮箱；163 分组和 yeah.net 分组各只有一个邮箱，点分组标题即查看它；点“邮箱管理”可以把列表收起来或展开。
+          一个 QQ 的数字、字母、Foxmail 三个邮箱共用一个总授权码；163 分组和 yeah.net 分组各只能有 1 个邮箱，用它自己的客户端授权密码，不能和 QQ 邮箱混在一个分组里。邮件可以删除，删除前会二次确认。
           授权码只在添加或更新时提交给后端加密保存，不会在页面上回显。列表里每封前面都有复选框，勾选后点“删除选中”可以一次删多封（全部新邮件和单个邮箱都可以，删之前会二次确认，一次最多 100 封）。
         </p>
       </div>
@@ -638,14 +640,26 @@ export default function AdminMailPage() {
           <input
             value={newLabel}
             onChange={(e) => setNewLabel(e.target.value)}
-            placeholder={newType === '163' ? '备注名，例如：163主号' : 'QQ 备注名，例如：主号'}
+            placeholder={
+              newType === '163'
+                ? '备注名，例如：163主号'
+                : newType === 'yeah'
+                  ? '备注名，例如：yeah主号'
+                  : 'QQ 备注名，例如：主号'
+            }
             maxLength={50}
             className="rounded-btn border border-border px-3 py-2 text-sm bg-background"
           />
           <input
             value={newEmail}
             onChange={(e) => setNewEmail(e.target.value)}
-            placeholder={newType === '163' ? '163 邮箱，例如：example@163.com' : '第一个邮箱，例如：123456@qq.com'}
+            placeholder={
+              newType === '163'
+                ? '163 邮箱，例如：example@163.com'
+                : newType === 'yeah'
+                  ? 'yeah.net 邮箱，例如：example@yeah.net'
+                  : '第一个邮箱，例如：123456@qq.com'
+            }
             maxLength={100}
             className="rounded-btn border border-border px-3 py-2 text-sm bg-background"
           />
@@ -658,6 +672,7 @@ export default function AdminMailPage() {
             <option value="letter">字母邮箱</option>
             <option value="foxmail">Foxmail 邮箱</option>
             <option value="163">163 邮箱</option>
+            <option value="yeah">yeah.net 邮箱</option>
           </select>
           <input
             type="password"
@@ -666,7 +681,9 @@ export default function AdminMailPage() {
             placeholder={
               newType === '163'
                 ? '163 客户端授权密码（非 163 登录密码）'
-                : 'QQ 总授权码（非 QQ 密码，三个邮箱共用）'
+                : newType === 'yeah'
+                  ? 'yeah.net 客户端授权密码（非登录密码）'
+                  : 'QQ 总授权码（非 QQ 密码，三个邮箱共用）'
             }
             maxLength={100}
             autoComplete="off"
@@ -681,7 +698,7 @@ export default function AdminMailPage() {
           </button>
         </form>
         <p className="mt-2 text-xs text-muted-foreground">
-          添加前请先在对应邮箱设置里开启 IMAP 服务并生成授权码（QQ 在 QQ 邮箱设置里，163 在 163 网页邮箱设置里开启 IMAP 并生成客户端授权密码）；添加时会先测一次 IMAP 登录，通了才保存。一个 QQ 之后最多再加 2 个邮箱（数字、字母、Foxmail 各一），新邮箱共用该 QQ 的总授权码，不用再填授权码；163 分组只能有 1 个邮箱。
+          添加前请先在对应邮箱设置里开启 IMAP 服务并生成授权码（QQ 在 QQ 邮箱设置里，163 在 163 网页邮箱设置里开启 IMAP 并生成客户端授权密码，yeah.net 在 yeah.net 网页邮箱设置里开启 IMAP 并生成客户端授权密码）；添加时会先测一次 IMAP 登录，通了才保存。一个 QQ 之后最多再加 2 个邮箱（数字、字母、Foxmail 各一），新邮箱共用该 QQ 的总授权码，不用再填授权码；163 分组和 yeah.net 分组各只能有 1 个邮箱。
         </p>
       </div>
 
@@ -694,7 +711,7 @@ export default function AdminMailPage() {
             </button>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            更新动作很少用，所以平时不显示在这里，只有在左侧列表点“更新”时才出现。一个分组只有一个授权码，QQ 分组下三个邮箱共用，163 分组只有 1 个邮箱；授权码留空表示保留原来的，不会清空。
+            更新动作很少用，所以平时不显示在这里，只有在左侧列表点“更新”时才出现。一个分组只有一个授权码，QQ 分组下三个邮箱共用，163 分组和 yeah.net 分组各只有 1 个邮箱；授权码留空表示保留原来的，不会清空。
           </p>
           <div className="mt-4 grid gap-2 sm:grid-cols-3">
             <input
@@ -735,6 +752,8 @@ export default function AdminMailPage() {
                 >
                   {m.mailboxType === '163' ? (
                     <option value="163">163 邮箱</option>
+                  ) : m.mailboxType === 'yeah' ? (
+                    <option value="yeah">yeah.net 邮箱</option>
                   ) : (
                     <>
                       <option value="numeric">数字邮箱</option>
@@ -761,7 +780,7 @@ export default function AdminMailPage() {
               </div>
             ))}
           </div>
-          {editGroup.mailboxes.length < (editGroup.mailboxes.some((m) => m.mailboxType === '163') ? 1 : 3) ? (
+          {editGroup.mailboxes.length < (editGroup.mailboxes.some((m) => m.mailboxType === '163' || m.mailboxType === 'yeah') ? 1 : 3) ? (
             <div className="mt-4 grid gap-2 sm:grid-cols-4">
               <input
                 value={addEmail}
@@ -787,7 +806,7 @@ export default function AdminMailPage() {
               </button>
             </div>
           ) : (
-            <p className="mt-4 text-xs text-muted-foreground">{editGroup.mailboxes.some((m) => m.mailboxType === '163') ? '该 163 分组已有 1 个邮箱，达到上限。' : '该 QQ 已有 3 个邮箱，达到上限。'}</p>
+            <p className="mt-4 text-xs text-muted-foreground">{editGroup.mailboxes.some((m) => m.mailboxType === '163') ? '该 163 分组已有 1 个邮箱，达到上限。' : editGroup.mailboxes.some((m) => m.mailboxType === 'yeah') ? '该 yeah.net 分组已有 1 个邮箱，达到上限。' : '该 QQ 已有 3 个邮箱，达到上限。'}</p>
           )}
           <div className="mt-4 border-t border-border pt-3">
             <button onClick={handleDeleteGroup} className="text-xs text-red-500 hover:underline">
