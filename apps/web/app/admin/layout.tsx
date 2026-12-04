@@ -36,8 +36,12 @@ function AdminLayoutInner({
     setUnifiedMode,
   } = useMailContext();
 
+  // /admin/mailboxes 以 "/admin/mail" 开头，但并不是邮箱管理页；
+  // 判断“当前是否在邮箱管理页”必须精确匹配，否则在 ulife 邮箱页点左侧 QQ 分组只改选中、不跳页，看不到邮件
+  const isMailPage = pathname === '/admin/mail' || pathname.startsWith('/admin/mail/');
+
   const handleMailNavClick = () => {
-    if (pathname.startsWith('/admin/mail')) {
+    if (isMailPage) {
       setMailListExpanded(!mailListExpanded);
     } else {
       setMailListExpanded(true);
@@ -47,14 +51,14 @@ function AdminLayoutInner({
 
   const openMailbox = (mailboxId: string) => {
     setSelectedMailboxId(mailboxId);
-    if (!pathname.startsWith('/admin/mail')) {
+    if (!isMailPage) {
       router.push('/admin/mail');
     }
   };
 
   const openGroupEdit = (groupId: string) => {
     setEditGroupId(groupId);
-    if (!pathname.startsWith('/admin/mail')) {
+    if (!isMailPage) {
       router.push('/admin/mail');
     }
   };
@@ -133,9 +137,13 @@ function AdminLayoutInner({
           {/* Navigation */}
           <nav className="p-4 space-y-1">
             {navItems.map((item) => {
-              const active = item.exact
-                ? pathname === item.href
-                : pathname.startsWith(item.href);
+              // “邮箱管理”只在 /admin/mail 本页高亮，在 /admin/mailboxes 不高亮
+              const active =
+                item.href === '/admin/mail'
+                  ? isMailPage
+                  : item.exact
+                    ? pathname === item.href
+                    : pathname.startsWith(item.href);
 
               if (item.href === '/admin/mail') {
                 // “ulife 邮箱”紧贴在“邮箱管理”下方渲染，展开的邮箱分组列表排在它之后，
@@ -173,7 +181,7 @@ function AdminLayoutInner({
                           type="button"
                           onClick={() => {
                             setUnifiedMode(true);
-                            if (!pathname.startsWith('/admin/mail')) {
+                            if (!isMailPage) {
                               router.push('/admin/mail');
                             }
                           }}
@@ -297,7 +305,11 @@ function AdminLayoutInner({
         <header className="h-16 bg-card border-b border-border px-8 flex items-center justify-between">
           <h2 className="font-serif text-lg font-bold text-foreground">
             {navItems.find((item) =>
-              item.exact ? pathname === item.href : pathname.startsWith(item.href)
+              item.href === '/admin/mail'
+                ? isMailPage
+                : item.exact
+                  ? pathname === item.href
+                  : pathname.startsWith(item.href)
             )?.label || '管理中心'}
           </h2>
           <div className="flex items-center gap-3">
