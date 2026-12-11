@@ -23,6 +23,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(Array.isArray(msg) ? msg.join('；') : msg || '请求失败');
   }
 
+
   return (await res.json()) as T;
 }
 
@@ -34,8 +35,19 @@ type Filter = 'all' | 'registered' | 'unregistered';
 
 const PAGE_SIZE = 20;
 
+// 常驻置顶的常用邮箱（用户 2026-12-11 指定）：不受翻页/筛选/搜索影响，一直显示在列表上方，点开即看收件
+const PINNED_EMAILS = [
+  'xjchilli@ulife.vip',
+  'xusofty@ulife.vip',
+  'xsofty1983@ulife.vip',
+  'mail5xhl@ulife.vip',
+  'xujiahong22@ulife.vip',
+];
+const PINNED_SET = new Set(PINNED_EMAILS);
+
 export default function AdminMailboxesPage() {
   const [mailboxes, setMailboxes] = useState<UlifeMailbox[]>([]);
+  const [pinned, setPinned] = useState<UlifeMailbox[]>([]);
   const [summary, setSummary] = useState({ total: 0, registered: 0, unregistered: 0 });
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
@@ -85,6 +97,20 @@ export default function AdminMailboxesPage() {
   useEffect(() => {
     refresh(page, filter, search);
   }, [refresh, page, filter, search]);
+
+  // 常用邮箱逐个精确拉取；某个不存在就跳过，不影响其他几个与主列表
+  const refreshPinned = useCallback(async () => {
+    const rows = await Promise.all(
+      PINNED_EMAILS.map((email) =>
+        apiFetch<UlifeMailbox>(`/api/mailboxes/${encodeURIComponent(email)}`).catch(() => null),
+      ),
+    );
+    setPinned(rows.filter((r): r is UlifeMailbox => r !== null));
+  }, []);
+
+  useEffect(() => {
+    refreshPinned();
+  }, [refreshPinned]);
 
   const loadMessages = useCallback(async (email: string, p: number, q: string) => {
     setMsgLoading(true);
@@ -155,6 +181,7 @@ export default function AdminMailboxesPage() {
           : `已把 ${mailbox.email} 标记为已注册 Muse`,
       );
       await refresh(page, filter, search);
+      await refreshPinned();
     } catch (err) {
       setError(errText(err));
     } finally {
@@ -467,12 +494,74 @@ export default function AdminMailboxesPage() {
         </div>
   ) : null;
 
+  // 邮箱行（含行内展开的收件箱）。常用邮箱与主列表共用：同一邮箱被选中时，
+  // 收件箱只在常用区展开一次，主列表里该行不再重复展开
+  const mailboxRow = (m: UlifeMailbox, inboxHere: boolean) => (
+    <Fragment key={m.email}>
+      <tr className="border-b border-border last:border-0">
+        <td className="py-2.5 pr-3 font-medium break-all">
+          <button
+            type="button"
+            title="点击复制邮箱地址"
+            onClick={() => copyEmail(m.email)}
+            className="text-left hover:text-blue-600 hover:underline"
+          >
+            {m.email}
+            {copiedEmail === m.email && (
+              <span className="ml-2 text-xs font-normal text-emerald-600">已复制</span>
+            )}
+          </button>
+        </td>
+        <td className="py-2.5 pr-3 text-muted-foreground">{m.quotaMb} MB</td>
+        <td className="py-2.5 pr-3 text-muted-foreground">
+          {m.createdAt ? new Date(m.createdAt).toLocaleDateString('zh-CN') : '—'}
+        </td>
+        <td className="py-2.5 pr-3">
+          {m.museRegistered ? (
+            <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-xs font-semibold">
+              已注册
+              {m.museRegisteredAt
+                ? ` · ${new Date(m.museRegisteredAt).toLocaleDateString('zh-CN')}`
+                : ''}
+            </span>
+          ) : (
+            <span className="rounded-full bg-muted text-muted-foreground px-2.5 py-0.5 text-xs">
+              未注册
+            </span>
+          )}
+        </td>
+        <td className="py-2.5 whitespace-nowrap">
+          <button
+            onClick={() => openInbox(m.email)}
+            className="mr-3 text-blue-600 hover:underline"
+          >
+            {selectedEmail === m.email ? '收起' : '查看收件'}
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => toggleRegistered(m)}
+            className="text-blue-600 hover:underline disabled:opacity-50"
+          >
+            {m.museRegistered ? '取消标记' : '标记已注册'}
+          </button>
+        </td>
+      </tr>
+      {selectedEmail === m.email && inboxHere && (
+        <tr className="border-b border-border">
+          <td colSpan={5} className="px-1 py-4">
+            {inboxPanel}
+          </td>
+        </tr>
+      )}
+    </Fragment>
+  );
+
   return (
     <div className="space-y-8 max-w-6xl">
       <div>
         <h1 className="text-2xl font-bold text-foreground">ulife 邮箱</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          ulife.vip 正式邮局的 1000 个邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
+          ulife.vip 正式邮局的邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
           主用户登录，不读单邮箱密码）；点邮箱地址可复制；“Muse 注册”一列标记该邮箱是否已经注册过 Muse，点按钮即可切换。
           列表里不显示任何邮箱密码。
         </p>
@@ -491,6 +580,27 @@ export default function AdminMailboxesPage() {
       {notice && (
         <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 p-4 border border-emerald-200 dark:border-emerald-900/60 text-sm text-emerald-700 dark:text-emerald-300">
           {notice}
+        </div>
+      )}
+
+      {pinned.length > 0 && (
+        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <h2 className="text-base font-semibold">常用邮箱</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            常用的 5 个邮箱一直放在这里，不受下方翻页、筛选与搜索影响，点“查看收件”直接看邮件。
+          </p>
+          <table className="mt-3 w-full text-sm">
+            <thead>
+              <tr className="text-left text-muted-foreground border-b border-border">
+                <th className="py-2 pr-3 font-medium">邮箱</th>
+                <th className="py-2 pr-3 font-medium">配额</th>
+                <th className="py-2 pr-3 font-medium">创建时间</th>
+                <th className="py-2 pr-3 font-medium">Muse 注册</th>
+                <th className="py-2 font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody>{pinned.map((m) => mailboxRow(m, true))}</tbody>
+          </table>
         </div>
       )}
 
@@ -535,67 +645,7 @@ export default function AdminMailboxesPage() {
                   <th className="py-2 font-medium">操作</th>
                 </tr>
               </thead>
-              <tbody>
-                {mailboxes.map((m) => (
-                  <Fragment key={m.email}>
-                    <tr className="border-b border-border last:border-0">
-                    <td className="py-2.5 pr-3 font-medium break-all">
-                      <button
-                        type="button"
-                        title="点击复制邮箱地址"
-                        onClick={() => copyEmail(m.email)}
-                        className="text-left hover:text-blue-600 hover:underline"
-                      >
-                        {m.email}
-                        {copiedEmail === m.email && (
-                          <span className="ml-2 text-xs font-normal text-emerald-600">已复制</span>
-                        )}
-                      </button>
-                    </td>
-                    <td className="py-2.5 pr-3 text-muted-foreground">{m.quotaMb} MB</td>
-                    <td className="py-2.5 pr-3 text-muted-foreground">
-                      {m.createdAt ? new Date(m.createdAt).toLocaleDateString('zh-CN') : '—'}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      {m.museRegistered ? (
-                        <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 text-xs font-semibold">
-                          已注册
-                          {m.museRegisteredAt
-                            ? ` · ${new Date(m.museRegisteredAt).toLocaleDateString('zh-CN')}`
-                            : ''}
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-muted text-muted-foreground px-2.5 py-0.5 text-xs">
-                          未注册
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 whitespace-nowrap">
-                      <button
-                        onClick={() => openInbox(m.email)}
-                        className="mr-3 text-blue-600 hover:underline"
-                      >
-                        {selectedEmail === m.email ? '收起' : '查看收件'}
-                      </button>
-                      <button
-                        disabled={busy}
-                        onClick={() => toggleRegistered(m)}
-                        className="text-blue-600 hover:underline disabled:opacity-50"
-                      >
-                        {m.museRegistered ? '取消标记' : '标记已注册'}
-                      </button>
-                    </td>
-                    </tr>
-                    {selectedEmail === m.email && (
-                      <tr className="border-b border-border">
-                        <td colSpan={5} className="px-1 py-4">
-                          {inboxPanel}
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
+              <tbody>{mailboxes.map((m) => mailboxRow(m, !PINNED_SET.has(m.email)))}</tbody>
             </table>
             <div className="mt-4 flex items-center justify-between text-sm text-muted-foreground">
               <span>
