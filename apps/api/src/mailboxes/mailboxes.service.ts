@@ -89,8 +89,10 @@ export class MailboxesService {
     };
   }
 
+  // LIKE 转义改用 '!' 做转义符：反斜杠在 JS 字符串与 SQL 字符串里要各转一次，
+  // 写成 ESCAPE '\' 会发到 MariaDB 变成未闭合的 '\''，搜索必报语法错误（2026-12-11 实测）
   private static escapeLike(s: string): string {
-    return s.replace(/[\\%_]/g, (c) => `\\${c}`);
+    return s.replace(/[!%_]/g, (c) => `!${c}`);
   }
 
   async listMailboxes(opts: {
@@ -104,7 +106,7 @@ export class MailboxesService {
     const conditions: string[] = [];
     const params: unknown[] = [];
     if (search) {
-      conditions.push('email LIKE ? ESCAPE \'\\\'');
+      conditions.push("email LIKE ? ESCAPE '!'");
       params.push(`%${MailboxesService.escapeLike(search)}%`);
     }
     if (opts.registered === 'registered') conditions.push('muse_registered = 1');
@@ -145,6 +147,24 @@ export class MailboxesService {
       };
     } catch (err) {
       this.logger.warn(`ulife 邮箱列表查询失败: ${(err as Error)?.message?.slice(0, 200)}`);
+      throw new BadGatewayException('无法读取 ulife 邮箱列表，请稍后重试');
+    }
+  }
+
+  async getMailbox(email: string): Promise<UlifeMailboxRow> {
+    this.assertEmail(email);
+    const pool = this.getPool();
+    try {
+      const [rows] = await pool.query(
+        'SELECT email, quota_mb, active, created_at, muse_registered, muse_registered_at FROM accounts WHERE email = ?',
+        [email],
+      );
+      const row = (rows as any[])[0];
+      if (!row) throw new NotFoundException('未找到该 ulife.vip 邮箱');
+      return MailboxesService.toRow(row);
+    } catch (err) {
+      if (err instanceof NotFoundException) throw err;
+      this.logger.warn(`ulife 邮箱查询失败: ${(err as Error)?.message?.slice(0, 200)}`);
       throw new BadGatewayException('无法读取 ulife 邮箱列表，请稍后重试');
     }
   }

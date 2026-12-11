@@ -68,15 +68,30 @@ describe('MailboxesService', () => {
     }
   });
 
-  it('列表：搜索词里的 LIKE 通配符被转义', async () => {
+  it('列表：搜索词里的 LIKE 通配符被转义（转义符为 !，不用反斜杠）', async () => {
     queryMock
       .mockResolvedValueOnce([[{ total: 0 }]])
       .mockResolvedValueOnce([[]])
       .mockResolvedValueOnce([[{ total: 0, registered: 0 }]]);
-    await service().listMailboxes({ search: 'a%b_c', page: 1, pageSize: 20, registered: 'all' });
+    await service().listMailboxes({ search: 'a%b_c!d', page: 1, pageSize: 20, registered: 'all' });
     const firstSql = String(queryMock.mock.calls[0][0]);
     expect(firstSql).toContain('email LIKE ?');
-    expect(queryMock.mock.calls[0][1][0]).toBe('%a\\%b\\_c%');
+    // 转义符是 !，SQL 文本里不能出现反斜杠转义，否则 MariaDB 报语法错误
+    expect(firstSql).toContain("ESCAPE '!'");
+    expect(firstSql).not.toContain('\\');
+    expect(queryMock.mock.calls[0][1][0]).toBe('%a!%b!_c!!d%');
+  });
+
+  it('单查：按邮箱精确取一行', async () => {
+    queryMock.mockResolvedValueOnce([[row]]);
+    const res = await service().getMailbox('new@ulife.vip');
+    expect(res.email).toBe('new@ulife.vip');
+    expect(String(queryMock.mock.calls[0][0])).not.toMatch(/password_plain|password_hash/);
+  });
+
+  it('单查：不存在的邮箱报 404', async () => {
+    queryMock.mockResolvedValueOnce([[]]);
+    await expect(service().getMailbox('ghost@ulife.vip')).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('标识切换：非法邮箱直接拒绝，不碰数据库', async () => {

@@ -43,6 +43,11 @@ export class MailboxesController {
     });
   }
 
+  @Get(':email')
+  getMailbox(@Param('email') email: string) {
+    return this.mailboxesService.getMailbox(email);
+  }
+
   @Patch(':email/registered')
   setRegistered(@Param('email') email: string, @Body() dto: UpdateRegisteredDto) {
     return this.mailboxesService.setRegistered(email, dto.registered);
