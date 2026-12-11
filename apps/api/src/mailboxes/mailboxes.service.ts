@@ -26,7 +26,7 @@ export interface MailboxesListResult {
   summary: { total: number; registered: number; unregistered: number };
 }
 
-const EMAIL_RE = /^[a-z0-9]{3,8}@ulife\.vip$/;
+const EMAIL_RE = /^[a-z0-9]{2,12}@ulife\.vip$/;
 
 /**
  * ulife.vip 正式邮局（MariaDB mailserver.accounts）的后台管理。
