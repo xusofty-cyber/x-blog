@@ -75,10 +75,15 @@ export class ImapService {
 
   private mapError(err: unknown, label = 'QQ 邮箱'): Error {
     const msg = (err as Error)?.message || '';
-    if (
-      /AUTHENTICATIONFAILED|Invalid credentials|Invalid login|用户名|密码|授权码/i.test(msg) ||
-      (err as any)?.responseCode === 'AUTHENTICATIONFAILED'
-    ) {
+    const responseText = (err as any)?.responseText || '';
+    // imapflow 验密失败时 message 只有 'Command failed'，细节在
+    // authenticationFailed 标记与 responseText 里（Dovecot: 'Authentication failed.'）
+    const isAuthFailure =
+      (err as any)?.authenticationFailed === true ||
+      (err as any)?.responseCode === 'AUTHENTICATIONFAILED' ||
+      /AUTHENTICATIONFAILED|Authentication failed|Invalid credentials|Invalid login|用户名|密码|授权码/i.test(msg) ||
+      /AUTHENTICATIONFAILED|Authentication failed/i.test(responseText);
+    if (isAuthFailure) {
       return new UnauthorizedException(`${label} IMAP 登录失败，请检查该邮箱是否开启 IMAP 服务与授权码是否正确`);
     }
     return new BadGatewayException(`无法连接${label}，请稍后重试`);
