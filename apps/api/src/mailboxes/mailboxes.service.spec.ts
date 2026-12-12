@@ -44,6 +44,7 @@ describe('MailboxesService', () => {
 
   const row = {
     email: 'new@ulife.vip',
+    domain: 'ulife.vip',
     quota_mb: 100,
     active: 1,
     created_at: new Date('2026-12-01T02:00:00.000Z'),
@@ -55,24 +56,65 @@ describe('MailboxesService', () => {
     queryMock
       .mockResolvedValueOnce([[{ total: 1000 }]]) // count
       .mockResolvedValueOnce([[row]]) // page rows
-      .mockResolvedValueOnce([[{ total: 1000, registered: 12 }]]); // summary
+      .mockResolvedValueOnce([[{ total: 1000, registered: 12 }]]) // summary
+      .mockResolvedValueOnce([
+        [
+          { domain: 'ulife.vip', total: 1000, registered: 12 },
+          { domain: 'xsofty.us.ci', total: 5000, registered: 0 },
+        ],
+      ]); // domains
     const res = await service().listMailboxes({ page: 1, pageSize: 20, registered: 'all' });
     expect(res.total).toBe(1000);
     expect(res.items).toHaveLength(1);
     expect(res.items[0].email).toBe('new@ulife.vip');
+    expect(res.items[0].domain).toBe('ulife.vip');
     expect(res.items[0].museRegistered).toBe(false);
     expect(res.summary).toEqual({ total: 1000, registered: 12, unregistered: 988 });
-    // 三条 SQL 里都不出现密码列
+    expect(res.domains).toEqual([
+      { domain: 'ulife.vip', total: 1000, registered: 12 },
+      { domain: 'xsofty.us.ci', total: 5000, registered: 0 },
+    ]);
+    // 所有 SQL 里都不出现密码列
     for (const call of queryMock.mock.calls) {
       expect(String(call[0])).not.toMatch(/password_plain|password_hash/);
     }
+  });
+
+  it('列表：按域名筛选，汇总只算该域名', async () => {
+    const xrow = { ...row, email: 'ab1@xsofty.us.ci', domain: 'xsofty.us.ci' };
+    queryMock
+      .mockResolvedValueOnce([[{ total: 5000 }]])
+      .mockResolvedValueOnce([[xrow]])
+      .mockResolvedValueOnce([[{ total: 5000, registered: 3 }]])
+      .mockResolvedValueOnce([[{ domain: 'xsofty.us.ci', total: 5000, registered: 3 }]]);
+    const res = await service().listMailboxes({
+      domain: 'xsofty.us.ci',
+      page: 1,
+      pageSize: 20,
+      registered: 'all',
+    });
+    expect(res.items[0].domain).toBe('xsofty.us.ci');
+    expect(res.summary).toEqual({ total: 5000, registered: 3, unregistered: 4997 });
+    // count 与 rows 两条 SQL 都带 domain 条件，参数首位是域名
+    expect(String(queryMock.mock.calls[0][0])).toContain('domain = ?');
+    expect(queryMock.mock.calls[0][1][0]).toBe('xsofty.us.ci');
+    expect(String(queryMock.mock.calls[2][0])).toContain('WHERE domain = ?');
+    expect(queryMock.mock.calls[2][1]).toEqual(['xsofty.us.ci']);
+  });
+
+  it('列表：不支持的域名直接拒绝，不碰数据库', async () => {
+    await expect(
+      service().listMailboxes({ domain: 'example.com', page: 1, pageSize: 20, registered: 'all' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(queryMock).not.toHaveBeenCalled();
   });
 
   it('列表：搜索词里的 LIKE 通配符被转义（转义符为 !，不用反斜杠）', async () => {
     queryMock
       .mockResolvedValueOnce([[{ total: 0 }]])
       .mockResolvedValueOnce([[]])
-      .mockResolvedValueOnce([[{ total: 0, registered: 0 }]]);
+      .mockResolvedValueOnce([[{ total: 0, registered: 0 }]])
+      .mockResolvedValueOnce([[]]);
     await service().listMailboxes({ search: 'a%b_c!d', page: 1, pageSize: 20, registered: 'all' });
     const firstSql = String(queryMock.mock.calls[0][0]);
     expect(firstSql).toContain('email LIKE ?');
@@ -145,5 +187,25 @@ describe('MailboxesService', () => {
       NotFoundException,
     );
     expect(imapMock.listMessages).not.toHaveBeenCalled();
+  });
+
+  it('新域名：xsofty.us.ci 邮箱可切换注册标识', async () => {
+    const xrow = { ...row, email: 'ab1@xsofty.us.ci', domain: 'xsofty.us.ci' };
+    queryMock
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([[{ ...xrow, muse_registered: 1, muse_registered_at: new Date() }]]);
+    const res = await service().setRegistered('ab1@xsofty.us.ci', true);
+    expect(res.domain).toBe('xsofty.us.ci');
+    expect(res.museRegistered).toBe(true);
+    expect(queryMock.mock.calls[0][1]).toEqual([1, expect.any(Date), 'ab1@xsofty.us.ci']);
+  });
+
+  it('新域名：xsofty.us.ci 邮箱可查看收件，主用户登录', async () => {
+    queryMock.mockResolvedValueOnce([[{ email: 'ab1@xsofty.us.ci' }]]);
+    imapMock.listMessages.mockResolvedValueOnce({ items: [], total: 0 });
+    await service().listMessages('ab1@xsofty.us.ci', 1, 20);
+    const creds = imapMock.listMessages.mock.calls[0][0];
+    expect(creds.username).toBe('ab1@xsofty.us.ci*master');
+    expect(creds.label).toBe('xsofty.us.ci 邮箱');
   });
 });

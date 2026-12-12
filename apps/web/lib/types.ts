@@ -146,6 +146,7 @@ export interface NavCategory {
 
 export interface UlifeMailbox {
   email: string;
+  domain: string;
   quotaMb: number;
   active: boolean;
   createdAt: string | null;
@@ -160,6 +161,7 @@ export interface UlifeMailboxListResponse {
   pageSize: number;
   totalPages: number;
   summary: { total: number; registered: number; unregistered: number };
+  domains: { domain: string; total: number; registered: number }[];
 }
 
 export interface UlifeMailListItem {
