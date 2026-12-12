@@ -32,6 +32,7 @@ function errText(err: unknown): string {
 }
 
 type Filter = 'all' | 'registered' | 'unregistered';
+type DomainFilter = 'all' | 'ulife.vip' | 'xsofty.us.ci';
 
 const PAGE_SIZE = 20;
 
@@ -53,6 +54,8 @@ export default function AdminMailboxesPage() {
   const [totalPages, setTotalPages] = useState(0);
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<Filter>('all');
+  const [domain, setDomain] = useState<DomainFilter>('all');
+  const [domainCounts, setDomainCounts] = useState<{ domain: string; total: number; registered: number }[]>([]);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -75,18 +78,20 @@ export default function AdminMailboxesPage() {
   const [detail, setDetail] = useState<UlifeMailDetail | null>(null);
   const [detailUid, setDetailUid] = useState<number | null>(null);
 
-  const refresh = useCallback(async (p: number, f: Filter, s: string) => {
+  const refresh = useCallback(async (p: number, f: Filter, s: string, d: DomainFilter) => {
     setIsLoading(true);
     setError('');
     try {
       const qs = new URLSearchParams({ page: String(p), pageSize: String(PAGE_SIZE) });
       if (f !== 'all') qs.set('registered', f);
+      if (d !== 'all') qs.set('domain', d);
       if (s.trim()) qs.set('search', s.trim());
       const data = await apiFetch<UlifeMailboxListResponse>(`/api/mailboxes?${qs.toString()}`);
       setMailboxes(data.items);
       setTotal(data.total);
       setTotalPages(data.totalPages);
       setSummary(data.summary);
+      setDomainCounts(data.domains || []);
     } catch (err) {
       setError(errText(err));
     } finally {
@@ -95,8 +100,8 @@ export default function AdminMailboxesPage() {
   }, []);
 
   useEffect(() => {
-    refresh(page, filter, search);
-  }, [refresh, page, filter, search]);
+    refresh(page, filter, search, domain);
+  }, [refresh, page, filter, search, domain]);
 
   // 常用邮箱逐个精确拉取；某个不存在就跳过，不影响其他几个与主列表
   const refreshPinned = useCallback(async () => {
@@ -180,7 +185,7 @@ export default function AdminMailboxesPage() {
           ? `已取消 ${mailbox.email} 的 Muse 注册标记`
           : `已把 ${mailbox.email} 标记为已注册 Muse`,
       );
-      await refresh(page, filter, search);
+      await refresh(page, filter, search, domain);
       await refreshPinned();
     } catch (err) {
       setError(errText(err));
@@ -317,6 +322,27 @@ export default function AdminMailboxesPage() {
       {label}（{count}）
     </button>
   );
+
+  const domainButton = (d: DomainFilter, label: string, count: number) => (
+    <button
+      key={d}
+      onClick={() => {
+        closeInbox();
+        setDomain(d);
+        setPage(1);
+      }}
+      className={`rounded-btn border px-4 py-2 text-sm ${
+        domain === d
+          ? 'border-foreground bg-foreground text-background font-semibold'
+          : 'border-border bg-background hover:bg-muted'
+      }`}
+    >
+      {label}（{count}）
+    </button>
+  );
+
+  const domainTotal = (d: string) => domainCounts.find((c) => c.domain === d)?.total ?? 0;
+  const allDomainsTotal = domainCounts.reduce((sum, c) => sum + c.total, 0);
 
   const inboxPanel = selectedEmail ? (
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
@@ -559,9 +585,9 @@ export default function AdminMailboxesPage() {
   return (
     <div className="space-y-8 max-w-6xl">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">ulife 邮箱</h1>
+        <h1 className="text-2xl font-bold text-foreground">邮箱管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          ulife.vip 正式邮局的邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
+          ulife.vip 与 xsofty.us.ci 两个域名的邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
           主用户登录，不读单邮箱密码）；点邮箱地址可复制；“Muse 注册”一列标记该邮箱是否已经注册过 Muse，点按钮即可切换。
           列表里不显示任何邮箱密码。
         </p>
@@ -603,6 +629,12 @@ export default function AdminMailboxesPage() {
           </table>
         </div>
       )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        {domainButton('all', '全部域名', allDomainsTotal)}
+        {domainButton('ulife.vip', 'ulife.vip', domainTotal('ulife.vip'))}
+        {domainButton('xsofty.us.ci', 'xsofty.us.ci', domainTotal('xsofty.us.ci'))}
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         {filterButton('all', '全部', summary.total, filter === 'all')}
