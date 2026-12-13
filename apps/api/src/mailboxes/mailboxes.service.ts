@@ -28,13 +28,13 @@ export interface MailboxesListResult {
   domains: { domain: string; total: number; registered: number }[];
 }
 
-export const MAIL_DOMAINS = ['ulife.vip', 'xsofty.us.ci'] as const;
+export const MAIL_DOMAINS = ['ulife.vip', 'xsofty.us.ci', 'agentslife.cc.cd', 'tmpemail.ccwu.cc'] as const;
 
-const EMAIL_RE = /^[a-z0-9]{2,12}@(ulife\.vip|xsofty\.us\.ci)$/;
+const EMAIL_RE = /^[a-z0-9]{2,12}@(ulife\.vip|xsofty\.us\.ci|agentslife\.cc\.cd|tmpemail\.ccwu\.cc)$/;
 
 /**
  * 正式邮局（MariaDB mailserver.accounts）的后台管理，两个域名共用一套：
- * ulife.vip 与 xsofty.us.ci（2026-12-12 新增，同机多域托管）。
+ * ulife.vip、xsofty.us.ci、agentslife.cc.cd、tmpemail.ccwu.cc（同机多域托管）。
  *
  * 安全边界：
  * - 只读邮箱、域名、配额、状态与 Muse 注册标识四类字段，绝不 SELECT 密码列
@@ -79,7 +79,7 @@ export class MailboxesService {
 
   private assertEmail(email: string): void {
     if (!EMAIL_RE.test(email)) {
-      throw new BadRequestException('邮箱地址不合法，仅支持 ulife.vip / xsofty.us.ci 邮箱');
+      throw new BadRequestException('邮箱地址不合法，仅支持 ulife.vip / xsofty.us.ci / agentslife.cc.cd / tmpemail.ccwu.cc 邮箱');
     }
   }
 

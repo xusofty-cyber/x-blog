@@ -15,7 +15,7 @@ describe('PublicMailService', () => {
     return new PublicMailService(imapMock as any);
   }
 
-  it('只开放 xsofty.us.ci，其他域名直接拒绝，不连 IMAP', async () => {
+  it('只开放三个新域名，ulife.vip 等其他域名直接拒绝，不连 IMAP', async () => {
     await expect(
       service().listMessages('1.2.3.4', 'new@ulife.vip', 'whatever', 1, 20),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -68,6 +68,14 @@ describe('PublicMailService', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
     const res = await svc.listMessages('1.2.3.4', 'jk@xsofty.us.ci', 'right', 1, 20);
     expect(res.total).toBe(0);
+  });
+
+  it('新域名 agentslife.cc.cd / tmpemail.ccwu.cc 可查询', async () => {
+    imapMock.listMessages.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 });
+    await service().listMessages('1.2.3.4', 'ab1@agentslife.cc.cd', 'secret-pass', 1, 20);
+    expect(imapMock.listMessages.mock.calls[0][0].username).toBe('ab1@agentslife.cc.cd');
+    await service().listMessages('1.2.3.4', 'cd2@tmpemail.ccwu.cc', 'secret-pass', 1, 20);
+    expect(imapMock.listMessages.mock.calls[1][0].username).toBe('cd2@tmpemail.ccwu.cc');
   });
 
   it('详情走同一套验密', async () => {
