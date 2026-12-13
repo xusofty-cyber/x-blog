@@ -33,7 +33,7 @@ function formatDate(value: string | null): string {
 }
 
 /**
- * xsofty.us.ci 邮箱公开查询：输入邮箱地址 + 邮箱密码，看最新邮件（只读）。
+ * 新域名邮箱公开查询：输入邮箱地址 + 邮箱密码，看最新邮件（只读）。
  * 密码只存在页面内存里随请求发送，不保存到本地存储。
  * 接口用相对路径：页面挂在长随机路径前缀后面时，请求自动带上前缀。
  */
@@ -111,9 +111,9 @@ export default function PublicMailPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-10">
       <div>
-        <h1 className="text-2xl font-bold text-foreground">xsofty.us.ci 邮箱查询</h1>
+        <h1 className="text-2xl font-bold text-foreground">邮箱查询</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          输入邮箱地址和邮箱密码，查看最新邮件。只读查询，不能删信；密码只用于本次验证，不会被保存。
+          输入邮箱地址和邮箱密码，查看最新邮件。支持 xsofty.us.ci、agentslife.cc.cd、tmpemail.ccwu.cc 邮箱。只读查询，不能删信；密码只用于本次验证，不会被保存。
         </p>
       </div>
 
