@@ -153,13 +153,17 @@ export class MuseAccountsService {
   async emailCode(id: string) {
     const account = await this.getOrThrow(id);
     const creds = await this.credsForEmail(account.email);
-    let candidates: { uid: number; from: string; subject: string; date: string | null }[] = [];
-    try {
-      const searched = await this.imap.listMessages(creds, 1, 20, 'muse');
-      candidates = searched.items;
-    } catch {
-      candidates = [];
+    // 两路搜索合并：muse（发件人/主题）+ verification（防验证邮件主题不带 muse）
+    const byUid = new Map<number, { uid: number; from: string; subject: string; date: string | null }>();
+    for (const q of ['muse', 'verification']) {
+      try {
+        const searched = await this.imap.listMessages(creds, 1, 20, q);
+        for (const item of searched.items) byUid.set(item.uid, item);
+      } catch {
+        // 单路搜索失败不影响另一路
+      }
     }
+    let candidates = [...byUid.values()];
     if (candidates.length === 0) {
       const recent = await this.imap.listMessages(creds, 1, 20);
       candidates = recent.items;
@@ -171,11 +175,14 @@ export class MuseAccountsService {
     const weak = candidates.filter(
       (m) => !strong.includes(m) && mentionsMuse(m.from, m.subject),
     );
-    for (const pool of [strong, weak]) {
+    for (const [pool, standalone] of [
+      [strong, true],
+      [weak, false],
+    ] as const) {
       for (const item of pool.slice(0, 5)) {
         const detail = await this.imap.getMessage(creds, item.uid);
         const body = detail.text || (detail.html || '').replace(/<[^>]+>/g, ' ');
-        const code = extractVerificationCode(detail.subject, body);
+        const code = extractVerificationCode(detail.subject, body, { standalone });
         if (code) {
           return { code, receivedAt: detail.date };
         }

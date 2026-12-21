@@ -11,11 +11,17 @@ const KEYWORD_NEAR_CODE =
 const CODE_NEAR_KEYWORD = /(?<!\d)(\d{6})(?!\d)[^0-9]{0,24}?(?:验证码|校验码|verification|security code|to log in|to sign in)/i;
 const STANDALONE_CODE = /(?<!\d)(\d{6})(?!\d)/;
 
-export function extractVerificationCode(subject: string, body: string): string | null {
+export function extractVerificationCode(
+  subject: string,
+  body: string,
+  options?: { standalone?: boolean },
+): string | null {
   const text = `${subject}\n${body}`;
   const near =
     text.match(KEYWORD_NEAR_CODE)?.[1] ?? text.match(CODE_NEAR_KEYWORD)?.[1];
   if (near) return near;
+  // 弱信号邮件（只是提到 Muse）不接受独立数字，避免把普通邮件里的数字误当验证码
+  if (options?.standalone === false) return null;
   return text.match(STANDALONE_CODE)?.[1] ?? null;
 }
 

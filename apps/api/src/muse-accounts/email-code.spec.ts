@@ -28,6 +28,15 @@ describe('extractVerificationCode', () => {
   it('returns null when no code present', () => {
     expect(extractVerificationCode('Muse 周报', '本周更新内容……')).toBeNull();
   });
+
+  it('weak-signal mode rejects standalone digits but keeps keyword-near codes', () => {
+    expect(
+      extractVerificationCode('继续送10个muse账号', '账号编号 123456 先到先得', { standalone: false }),
+    ).toBeNull();
+    expect(
+      extractVerificationCode('muse 登录', '您的验证码是 123456', { standalone: false }),
+    ).toBe('123456');
+  });
 });
 
 describe('isVerificationMail / mentionsMuse', () => {
