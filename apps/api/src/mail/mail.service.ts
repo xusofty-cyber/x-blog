@@ -5,6 +5,7 @@ import { ImapService } from './imap.service';
 import { CreateMailAccountDto } from './dto/create-mail-account.dto';
 import { UpdateMailAccountDto } from './dto/update-mail-account.dto';
 import { AddMailboxDto, CreateQqGroupDto } from './dto/create-qq-group.dto';
+import { ImportGroupItemDto } from './dto/import-groups.dto';
 import { UpdateMailboxDto, UpdateQqGroupDto } from './dto/update-qq-group.dto';
 import { dedupeUnifiedItems, UnifiedItem } from './unified-dedupe';
 import { groupBatchDeleteItems, normalizeBatchDeleteItems } from './batch-delete';
@@ -17,6 +18,12 @@ function publicGroup(g: any) {
   const { encryptedAuthCode, mailAccounts, ...rest } = g;
   return { ...rest, mailboxes: mailAccounts.map(publicAccount) };
 }
+
+export type ImportGroupResult = {
+  label: string;
+  status: 'created' | 'partial' | 'updated' | 'exists' | 'failed';
+  message: string;
+};
 
 // 服务商由邮箱域名推断，不新增数据库迁移：
 // - @163.com -> imap.163.com（网易 163，客户端授权密码，非登录密码）
@@ -245,6 +252,108 @@ export class MailService {
       },
     });
     return publicAccount(created);
+  }
+
+  // 批量导入：逐行处理，单行失败不影响其他行；已存在的分组只补缺失的邮箱，
+  // 绝不修改已有分组的授权码（改码走更新分组，那里会用组下所有邮箱各测一次）。
+  // 授权码只在请求里出现，加密保存，结果与日志里都不包含它。
+  async importGroups(items: ImportGroupItemDto[]): Promise<{ results: ImportGroupResult[] }> {
+    const results: ImportGroupResult[] = [];
+    for (const item of items) {
+      try {
+        results.push(await this.importOneGroup(item));
+      } catch (err) {
+        results.push({
+          label: item.label,
+          status: 'failed',
+          message: err instanceof Error ? err.message : '导入失败',
+        });
+      }
+    }
+    return { results };
+  }
+
+  private async importOneGroup(item: ImportGroupItemDto): Promise<ImportGroupResult> {
+    const mailboxes = item.mailboxes.map((m) => ({
+      email: m.email.trim().toLowerCase(),
+      mailboxType: m.mailboxType,
+    }));
+    const existing = await this.prisma.mailAccount.findMany({
+      where: { email: { in: mailboxes.map((m) => m.email) } },
+      select: { email: true, qqGroupId: true },
+    });
+    if (existing.length > 0) {
+      // 分组已存在：只补缺失的邮箱（用组里已存的授权码测登录），不改授权码
+      const groupId = existing[0].qqGroupId;
+      const missing = mailboxes.filter((m) => !existing.some((e: any) => e.email === m.email));
+      if (missing.length === 0) {
+        return { label: item.label, status: 'exists', message: '该分组已存在，跳过' };
+      }
+      const added: string[] = [];
+      const failed: { email: string; message: string }[] = [];
+      for (const m of missing) {
+        try {
+          await this.addMailbox(groupId, m);
+          added.push(m.email);
+        } catch (err) {
+          failed.push({ email: m.email, message: err instanceof Error ? err.message : '添加失败' });
+        }
+      }
+      return {
+        label: item.label,
+        status: added.length > 0 ? 'updated' : 'failed',
+        message:
+          added.length > 0
+            ? `该分组已存在，补加了 ${added.join('、')}` +
+              (failed.length
+                ? `；${failed.map((f) => `${f.email} 添加失败：${f.message}`).join('；')}`
+                : '')
+            : failed.map((f) => `${f.email} 添加失败：${f.message}`).join('；'),
+      };
+    }
+    // 新分组：按数字、字母、Foxmail 的顺序挑第一个能登录的邮箱建组，其余再逐个加；
+    // 某个邮箱登录失败不拖垮整组，修正后再次导入即可补齐缺失的邮箱
+    const order: Record<string, number> = { numeric: 0, letter: 1, foxmail: 2, '163': 0, yeah: 0 };
+    const sorted = [...mailboxes].sort(
+      (a, b) => (order[a.mailboxType] ?? 9) - (order[b.mailboxType] ?? 9),
+    );
+    let group: any = null;
+    let lastError: unknown = null;
+    for (const first of sorted) {
+      try {
+        group = await this.createGroup({
+          label: item.label,
+          email: first.email,
+          authCode: item.authCode,
+          mailboxType: first.mailboxType,
+        } as CreateQqGroupDto);
+        break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!group) {
+      throw lastError instanceof Error ? lastError : new BadRequestException('导入失败');
+    }
+    const rest = sorted.filter((m) => !group.mailboxes.some((g: any) => g.email === m.email));
+    const failed: { email: string; message: string }[] = [];
+    for (const m of rest) {
+      try {
+        await this.addMailbox(group.id, m);
+      } catch (err) {
+        failed.push({ email: m.email, message: err instanceof Error ? err.message : '添加失败' });
+      }
+    }
+    return {
+      label: item.label,
+      status: failed.length === 0 ? 'created' : 'partial',
+      message:
+        failed.length === 0
+          ? '已添加，IMAP 登录测试通过'
+          : `分组已添加，但 ${failed
+              .map((f) => `${f.email} 添加失败：${f.message}`)
+              .join('；')}（可修正后再次导入补齐）`,
+    };
   }
 
   async updateMailbox(id: string, dto: UpdateMailboxDto) {

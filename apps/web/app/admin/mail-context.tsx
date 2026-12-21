@@ -35,8 +35,6 @@ type MailContextValue = {
   selectedMailbox: MailboxPublic | null;
   selectedGroup: MailGroup | null;
   refreshGroups: () => Promise<void>;
-  mailListExpanded: boolean;
-  setMailListExpanded: (v: boolean) => void;
   editGroupId: string;
   setEditGroupId: (id: string) => void;
   unifiedMode: boolean;
@@ -55,7 +53,6 @@ export function MailProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [groups, setGroups] = useState<MailGroup[]>([]);
   const [selectedMailboxId, setSelectedMailboxIdState] = useState('');
-  const [mailListExpanded, setMailListExpandedState] = useState(true);
   const [editGroupId, setEditGroupId] = useState('');
   const [unifiedMode, setUnifiedMode] = useState(false);
   const loadedRef = useRef(false);
@@ -66,15 +63,6 @@ export function MailProvider({ children }: { children: React.ReactNode }) {
     try {
       if (id) localStorage.setItem('xblog_selected_mailbox', id);
       else localStorage.removeItem('xblog_selected_mailbox');
-    } catch {
-      // 忽略本地存储异常
-    }
-  }, []);
-
-  const setMailListExpanded = useCallback((v: boolean) => {
-    setMailListExpandedState(v);
-    try {
-      localStorage.setItem('xblog_mail_list_expanded', v ? '1' : '0');
     } catch {
       // 忽略本地存储异常
     }
@@ -99,8 +87,6 @@ export function MailProvider({ children }: { children: React.ReactNode }) {
     try {
       const saved = localStorage.getItem('xblog_selected_mailbox');
       if (saved) setSelectedMailboxIdState(saved);
-      const expanded = localStorage.getItem('xblog_mail_list_expanded');
-      if (expanded === '0') setMailListExpandedState(false);
     } catch {
       // 忽略本地存储异常
     }
@@ -144,14 +130,12 @@ export function MailProvider({ children }: { children: React.ReactNode }) {
       selectedMailbox,
       selectedGroup,
       refreshGroups,
-      mailListExpanded,
-      setMailListExpanded,
       editGroupId,
       setEditGroupId,
       unifiedMode,
       setUnifiedMode,
     };
-  }, [groups, selectedMailboxId, setSelectedMailboxId, refreshGroups, mailListExpanded, setMailListExpanded, editGroupId, unifiedMode]);
+  }, [groups, selectedMailboxId, setSelectedMailboxId, refreshGroups, editGroupId, unifiedMode]);
 
   return <MailContext.Provider value={value}>{children}</MailContext.Provider>;
 }

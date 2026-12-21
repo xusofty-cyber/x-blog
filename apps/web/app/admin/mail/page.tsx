@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { mailboxTypeLabel, useMailContext } from '../mail-context';
+import { parseImportText } from './import-parse';
 
 type MailListItem = {
   uid: number;
@@ -36,6 +37,24 @@ const RANGE_LABELS: Record<string, string> = {
   '72h': '最近 3 天',
   '7d': '最近 7 天',
 };
+
+const MAILBOX_ORDER: Record<string, number> = {
+  numeric: 0,
+  letter: 1,
+  foxmail: 2,
+  '163': 0,
+  yeah: 0,
+};
+
+function mailboxOrder(t: string): number {
+  return MAILBOX_ORDER[t] ?? 9;
+}
+
+function groupProviderLabel(mailboxes: { mailboxType: string }[]): string {
+  if (mailboxes.some((m) => m.mailboxType === '163')) return '163';
+  if (mailboxes.some((m) => m.mailboxType === 'yeah')) return 'yeah.net';
+  return 'QQ';
+}
 
 function computeSince(range: string): Date {
   const now = Date.now();
@@ -79,6 +98,7 @@ export default function AdminMailPage() {
   const {
     groups,
     selectedMailboxId,
+    setSelectedMailboxId,
     selectedMailbox,
     selectedGroup,
     refreshGroups,
@@ -87,6 +107,18 @@ export default function AdminMailPage() {
     unifiedMode,
     setUnifiedMode,
   } = useMailContext();
+
+  // 卡片墙是邮箱管理的主视图：搜索找分组，点卡片上的邮箱进阅读视图；
+  // 全部新邮件是另一个视图（unifiedMode），三者互斥
+  const [view, setView] = useState<'cards' | 'mailbox'>('cards');
+  const [groupSearch, setGroupSearch] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importResults, setImportResults] = useState<
+    { label: string; status: string; message: string }[] | null
+  >(null);
+  const [isImporting, setIsImporting] = useState(false);
 
   const [messages, setMessages] = useState<MailListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -145,7 +177,82 @@ export default function AdminMailPage() {
     }
   }, [editGroup]);
 
+  // 点卡片上的“更新”后，把编辑面板滚到眼前
+  useEffect(() => {
+    if (editGroupId) {
+      document
+        .getElementById('mail-edit-panel')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [editGroupId]);
+
+  // 卡片墙搜索：按分组名（QQ 号）或任意邮箱地址片段过滤
+  const filteredGroups = useMemo(() => {
+    const kw = groupSearch.trim().toLowerCase();
+    if (!kw) return groups;
+    return groups.filter(
+      (g) =>
+        g.label.toLowerCase().includes(kw) ||
+        g.mailboxes.some((m) => m.email.toLowerCase().includes(kw)),
+    );
+  }, [groups, groupSearch]);
+
+  // 批量导入预览：粘贴即解析，已存在的分组标出来（提交后后端跳过或补缺失邮箱）
+  const importRows = useMemo(() => parseImportText(importText), [importText]);
+  const existingEmails = useMemo(
+    () => new Set(groups.flatMap((g) => g.mailboxes.map((m) => m.email.toLowerCase()))),
+    [groups],
+  );
+  const importSubmittable = importRows.filter((r) => !r.problem);
+
+  const openMailboxFromCard = (mailboxId: string) => {
+    setSelectedMailboxId(mailboxId);
+    setDetail(null);
+    setDetailMailboxId(null);
+    setView('mailbox');
+  };
+
+  const handleImport = async () => {
+    if (importSubmittable.length === 0 || isImporting) return;
+    setErrorMessage('');
+    setSuccessMessage('');
+    setImportResults(null);
+    setIsImporting(true);
+    try {
+      const data = await apiFetch<{
+        results: { label: string; status: string; message: string }[];
+      }>('/api/mail/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: importSubmittable.map((r) => ({
+            label: r.label,
+            authCode: r.authCode,
+            mailboxes: r.mailboxes,
+          })),
+        }),
+      });
+      setImportResults(data.results);
+      // 导入完立刻清空输入框，授权码不留在页面上
+      setImportText('');
+      const created = data.results.filter((r) => r.status === 'created' || r.status === 'partial').length;
+      const updated = data.results.filter((r) => r.status === 'updated').length;
+      const exists = data.results.filter((r) => r.status === 'exists').length;
+      const failed = data.results.filter((r) => r.status === 'failed').length;
+      setSuccessMessage(
+        `批量导入完成：新建 ${created} 组，补邮箱 ${updated} 组，已存在跳过 ${exists} 组，失败 ${failed} 组。逐行结果见下方。`,
+      );
+      await refreshGroups();
+    } catch (err) {
+      setErrorMessage(errText(err));
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
   const loadMessages = useCallback(async () => {
+    // 只在阅读单个邮箱时拉邮件，卡片墙和全部新邮件视图不触发
+    if (view !== 'mailbox' || unifiedMode) return;
     if (!selectedMailboxId) {
       setMessages([]);
       setTotal(0);
@@ -171,7 +278,7 @@ export default function AdminMailPage() {
     } finally {
       setIsMsgLoading(false);
     }
-  }, [selectedMailboxId, page, q]);
+  }, [selectedMailboxId, page, q, view, unifiedMode]);
 
   useEffect(() => {
     loadMessages();
@@ -307,12 +414,13 @@ export default function AdminMailPage() {
       setNewLabel('');
       setNewEmail('');
       setNewAuthCode('');
+      setShowAddForm(false);
       setSuccessMessage(
         newType === '163'
-          ? '已添加该 163 邮箱，IMAP 登录测试通过，左侧列表里可以切换它的邮箱'
+          ? '已添加该 163 邮箱，IMAP 登录测试通过，在卡片墙里点它即可看邮件'
           : newType === 'yeah'
-            ? '已添加该 yeah.net 邮箱，IMAP 登录测试通过，左侧列表里可以切换它的邮箱'
-            : '已添加该 QQ，IMAP 登录测试通过，左侧列表里可以切换它的邮箱',
+            ? '已添加该 yeah.net 邮箱，IMAP 登录测试通过，在卡片墙里点它即可看邮件'
+            : '已添加该 QQ，IMAP 登录测试通过，在卡片墙里点它的邮箱即可看邮件',
       );
       await refreshGroups();
     } catch (err) {
@@ -608,15 +716,54 @@ export default function AdminMailPage() {
   );
 
   return (
-    <div className="space-y-8 max-w-6xl">
+    <div className="space-y-6 max-w-6xl">
       <div>
         <h1 className="text-2xl font-bold text-foreground">邮箱管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          左侧“邮箱管理”最上方有“全部新邮件”，一次看所有邮箱在选定时间范围内的新邮件，不用逐个点邮箱；也可以在下方按分组点单个邮箱查看。QQ 分组点分组标题查看数字邮箱（数字邮箱就是 QQ 号，不再单列一行），点字母或 Foxmail 行查看对应邮箱；163 分组和 yeah.net 分组各只有一个邮箱，点分组标题即查看它；点“邮箱管理”可以把列表收起来或展开。
-          一个 QQ 的数字、字母、Foxmail 三个邮箱共用一个总授权码；163 分组和 yeah.net 分组各只能有 1 个邮箱，用它自己的客户端授权密码，不能和 QQ 邮箱混在一个分组里。邮件可以删除，删除前会二次确认。
-          授权码只在添加或更新时提交给后端加密保存，不会在页面上回显。列表里每封前面都有复选框，勾选后点“删除选中”可以一次删多封（全部新邮件和单个邮箱都可以，删之前会二次确认，一次最多 100 封）。
+          一张卡片一个分组（通常是一个 QQ），卡上是它的数字、字母、Foxmail 邮箱，点哪个看哪个的邮件；上方搜索框输 QQ 号或地址片段即可过滤，不用再滚长列表。“全部新邮件”一次看所有邮箱在选定时间范围内的新邮件。
+          一个 QQ 的三个邮箱共用一个总授权码；163 和 yeah.net 分组各只有 1 个邮箱，用它自己的客户端授权密码。授权码只在添加、更新或批量导入时提交给后端加密保存，页面上不回显。邮件可单删也可勾选批量删，删前都会二次确认。
         </p>
       </div>
+
+      {!unifiedMode && view === 'cards' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={groupSearch}
+            onChange={(e) => setGroupSearch(e.target.value)}
+            placeholder="搜索 QQ 号或邮箱地址，例如 5675 或 xjchilli"
+            className="flex-1 min-w-[220px] rounded-btn border border-border px-3 py-2 text-sm bg-background"
+          />
+          <span className="text-xs text-muted-foreground">
+            {groupSearch.trim()
+              ? `匹配 ${filteredGroups.length} / ${groups.length} 个分组`
+              : `共 ${groups.length} 个分组`}
+          </span>
+          <button
+            onClick={() => setUnifiedMode(true)}
+            className="rounded-btn bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+          >
+            全部新邮件
+          </button>
+          <button
+            onClick={() => {
+              setShowAddForm((v) => !v);
+              setShowImport(false);
+            }}
+            className="rounded-btn border border-border px-4 py-2 text-sm font-semibold"
+          >
+            添加分组
+          </button>
+          <button
+            onClick={() => {
+              setShowImport((v) => !v);
+              setShowAddForm(false);
+            }}
+            className="rounded-btn border border-border px-4 py-2 text-sm font-semibold"
+          >
+            批量导入
+          </button>
+        </div>
+      )}
 
       {errorMessage && (
         <div className="rounded-xl bg-red-50 dark:bg-red-950/40 p-4 border border-red-200 dark:border-red-900/60 text-sm text-red-700 dark:text-red-300">
@@ -634,6 +781,7 @@ export default function AdminMailPage() {
         </div>
       )}
 
+      {showAddForm && (
       <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
         <h2 className="text-base font-semibold mb-4">添加邮箱分组</h2>
         <form onSubmit={handleAddGroup} className="grid gap-3 sm:grid-cols-5">
@@ -698,12 +846,111 @@ export default function AdminMailPage() {
           </button>
         </form>
         <p className="mt-2 text-xs text-muted-foreground">
-          添加前请先在对应邮箱设置里开启 IMAP 服务并生成授权码（QQ 在 QQ 邮箱设置里，163 在 163 网页邮箱设置里开启 IMAP 并生成客户端授权密码，yeah.net 在 yeah.net 网页邮箱设置里开启 IMAP 并生成客户端授权密码）；添加时会先测一次 IMAP 登录，通了才保存。一个 QQ 之后最多再加 2 个邮箱（数字、字母、Foxmail 各一），新邮箱共用该 QQ 的总授权码，不用再填授权码；163 分组和 yeah.net 分组各只能有 1 个邮箱。
+          添加前请先在对应邮箱设置里开启 IMAP 服务并生成授权码（QQ 在 QQ 邮箱设置里，163 在 163 网页邮箱设置里开启 IMAP 并生成客户端授权密码，yeah.net 在 yeah.net 网页邮箱设置里开启 IMAP 并生成客户端授权密码）；添加时会先测一次 IMAP 登录，通了才保存。一个 QQ 之后最多再加 2 个邮箱（数字、字母、Foxmail 各一），新邮箱共用该 QQ 的总授权码，不用再填授权码；163 分组和 yeah.net 分组各只能有 1 个邮箱。多个 QQ 一起加，用上方“批量导入”粘贴表格行更快。
         </p>
       </div>
+      )}
+
+      {showImport && (
+        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <h2 className="text-base font-semibold">批量导入邮箱分组</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            在飞书多维表格里选中要添加的行复制，整段粘贴到下面即可：列序不限，一行一个 QQ，自动识别 QQ 号、数字/字母/Foxmail 邮箱和授权码；已存在的分组会自动跳过（缺邮箱的会补上），不会改已有分组的授权码。每行都会先测 IMAP 登录，通了才保存。授权码只提交给后端加密保存，预览里不显示原文，导入后输入框自动清空。
+          </p>
+          <textarea
+            value={importText}
+            onChange={(e) => {
+              setImportText(e.target.value);
+              setImportResults(null);
+            }}
+            rows={6}
+            placeholder="把从表格复制的行粘贴到这里，一行一个 QQ"
+            className="mt-3 w-full rounded-btn border border-border px-3 py-2 text-sm bg-background font-mono"
+          />
+          {importRows.length > 0 && (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    <th className="py-1.5 pr-3 font-medium">分组</th>
+                    <th className="py-1.5 pr-3 font-medium">邮箱</th>
+                    <th className="py-1.5 pr-3 font-medium">授权码</th>
+                    <th className="py-1.5 font-medium">状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {importRows.map((r, i) => {
+                    const exists = r.mailboxes.some((m) => existingEmails.has(m.email));
+                    return (
+                      <tr key={i} className="border-b border-border/60 align-top">
+                        <td className="py-1.5 pr-3 font-semibold">{r.label}</td>
+                        <td className="py-1.5 pr-3 break-words">
+                          {r.mailboxes.map((m) => `${m.email}（${mailboxTypeLabel(m.mailboxType)}）`).join('、') || '—'}
+                        </td>
+                        <td className="py-1.5 pr-3">{r.authCode ? '已识别（不显示）' : '缺失'}</td>
+                        <td className="py-1.5">
+                          {r.problem ? (
+                            <span className="text-red-500">{r.problem}，不导入</span>
+                          ) : exists ? (
+                            <span className="text-amber-600 dark:text-amber-400">已存在，跳过或补缺失邮箱</span>
+                          ) : (
+                            <span className="text-emerald-600 dark:text-emerald-400">待导入</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleImport}
+              disabled={importSubmittable.length === 0 || isImporting}
+              className="rounded-btn bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+            >
+              {isImporting
+                ? '逐行测试登录并导入中，请稍等…'
+                : `确认导入（${importSubmittable.length} 行）`}
+            </button>
+            {importText && (
+              <button
+                onClick={() => {
+                  setImportText('');
+                  setImportResults(null);
+                }}
+                className="rounded-btn border border-border px-3 py-2 text-sm"
+              >
+                清空
+              </button>
+            )}
+          </div>
+          {importResults && (
+            <ul className="mt-3 space-y-1 text-xs">
+              {importResults.map((r, i) => (
+                <li key={i} className="break-words">
+                  <span
+                    className={
+                      r.status === 'failed'
+                        ? 'text-red-500'
+                        : r.status === 'exists'
+                          ? 'text-muted-foreground'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                    }
+                  >
+                    {r.label}：
+                  </span>
+                  {r.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {editGroup && (
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+        <div id="mail-edit-panel" className="rounded-2xl border border-border bg-card p-6 shadow-sm">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-semibold">更新分组：{editGroup.label}</h2>
             <button onClick={() => setEditGroupId('')} className="text-sm text-muted-foreground hover:underline">
@@ -711,7 +958,7 @@ export default function AdminMailPage() {
             </button>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            更新动作很少用，所以平时不显示在这里，只有在左侧列表点“更新”时才出现。一个分组只有一个授权码，QQ 分组下三个邮箱共用，163 分组和 yeah.net 分组各只有 1 个邮箱；授权码留空表示保留原来的，不会清空。
+            更新动作很少用，所以平时不显示在这里，只有在卡片上点“更新”时才出现。一个分组只有一个授权码，QQ 分组下三个邮箱共用，163 分组和 yeah.net 分组各只有 1 个邮箱；授权码留空表示保留原来的，不会清空。
           </p>
           <div className="mt-4 grid gap-2 sm:grid-cols-3">
             <input
@@ -821,8 +1068,14 @@ export default function AdminMailPage() {
           <div className="lg:col-span-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-semibold">全部新邮件</h2>
-              <button onClick={() => setUnifiedMode(false)} className="text-sm text-muted-foreground hover:underline">
-                返回单个邮箱
+              <button
+                onClick={() => {
+                  setUnifiedMode(false);
+                  setView('cards');
+                }}
+                className="text-sm text-muted-foreground hover:underline"
+              >
+                返回卡片墙
               </button>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -953,17 +1206,48 @@ export default function AdminMailPage() {
           </div>
           {detailPane}
         </div>
-      ) : groups.length === 0 ? (
-
-        <div className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">
-          还没有添加任何邮箱分组，请先在上面添加一个分组。
-        </div>
-      ) : !selectedMailbox ? (
-        <div className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">
-          请在左侧“邮箱管理”下方的列表里点一个邮箱查看邮件。
-        </div>
-      ) : (
-        <div className="grid gap-6 lg:grid-cols-5">
+      ) : view === 'mailbox' && selectedMailbox ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setView('cards')}
+              className="rounded-btn border border-border px-3 py-1.5 text-xs font-semibold"
+            >
+              ← 返回卡片墙
+            </button>
+            <span className="text-sm font-semibold">{selectedGroup?.label}</span>
+            {selectedGroup?.mailboxes
+              .slice()
+              .sort((a, b) => mailboxOrder(a.mailboxType) - mailboxOrder(b.mailboxType))
+              .map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => openMailboxFromCard(m.id)}
+                  className={`rounded-btn border px-3 py-1.5 text-xs ${
+                    m.id === selectedMailboxId
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'border-border'
+                  }`}
+                >
+                  {mailboxTypeLabel(m.mailboxType)} · {m.email}
+                </button>
+              ))}
+            {selectedGroup && (
+              <button
+                onClick={() => setEditGroupId(selectedGroup.id)}
+                className="rounded-btn border border-border px-3 py-1.5 text-xs"
+              >
+                更新授权码 / 编辑分组
+              </button>
+            )}
+            <button
+              onClick={() => setUnifiedMode(true)}
+              className="rounded-btn border border-border px-3 py-1.5 text-xs"
+            >
+              全部新邮件
+            </button>
+          </div>
+          <div className="grid gap-6 lg:grid-cols-5">
           <div className="lg:col-span-2 rounded-2xl border border-border bg-card p-4 shadow-sm">
             <h2 className="text-base font-semibold">
               {selectedGroup?.label} · {mailboxTypeLabel(selectedMailbox.mailboxType)}
@@ -1078,6 +1362,59 @@ export default function AdminMailPage() {
           </div>
 
           {detailPane}
+          </div>
+        </>
+      ) : groups.length === 0 ? (
+        <div className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">
+          还没有添加任何邮箱分组。点上方“添加分组”单个添加，或用“批量导入”从表格粘贴整行一次加多个。
+        </div>
+      ) : filteredGroups.length === 0 ? (
+        <div className="rounded-2xl border border-border bg-card p-8 text-sm text-muted-foreground">
+          没有匹配“{groupSearch.trim()}”的分组，换个关键词试试。
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {filteredGroups.map((g) => (
+            <div key={g.id} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="min-w-0 truncate text-base font-bold" title={g.label}>
+                  {g.label}
+                </h2>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
+                    {groupProviderLabel(g.mailboxes)}
+                  </span>
+                  <button
+                    onClick={() => setEditGroupId(g.id)}
+                    className="rounded-btn border border-border px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    更新
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 space-y-1.5">
+                {g.mailboxes
+                  .slice()
+                  .sort((a, b) => mailboxOrder(a.mailboxType) - mailboxOrder(b.mailboxType))
+                  .map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => openMailboxFromCard(m.id)}
+                      className={`flex w-full items-center gap-2 rounded-btn border px-3 py-2 text-left text-sm transition-colors ${
+                        m.id === selectedMailboxId
+                          ? 'border-primary bg-primary/5'
+                          : 'border-border hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                      }`}
+                    >
+                      <span className="shrink-0 rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {mailboxTypeLabel(m.mailboxType)}
+                      </span>
+                      <span className="min-w-0 truncate">{m.email}</span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

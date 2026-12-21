@@ -16,6 +16,7 @@ import { MailService } from './mail.service';
 import { CreateMailAccountDto } from './dto/create-mail-account.dto';
 import { UpdateMailAccountDto } from './dto/update-mail-account.dto';
 import { AddMailboxDto, CreateQqGroupDto } from './dto/create-qq-group.dto';
+import { ImportGroupsDto } from './dto/import-groups.dto';
 import { UpdateMailboxDto, UpdateQqGroupDto } from './dto/update-qq-group.dto';
 
 @UseGuards(JwtAuthGuard)
@@ -31,6 +32,12 @@ export class MailController {
   @Post('groups')
   createGroup(@Body() dto: CreateQqGroupDto) {
     return this.mailService.createGroup(dto);
+  }
+
+  // 批量导入分组（前端粘贴表格行解析后提交）：逐行建组/补邮箱，返回逐行结果
+  @Post('import')
+  importGroups(@Body() dto: ImportGroupsDto) {
+    return this.mailService.importGroups(dto.items);
   }
 
   @Put('groups/:id')
