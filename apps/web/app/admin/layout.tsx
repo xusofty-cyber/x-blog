@@ -85,6 +85,7 @@ function AdminLayoutInner({
     { label: '网址导航', href: '/admin/nav', exact: false },
     { label: '邮箱管理', href: '/admin/mail', exact: false },
     { label: 'ulife 邮箱', href: '/admin/mailboxes', exact: false },
+    { label: 'MUSE 管理', href: '/admin/muse', exact: false },
   ];
 
   return (
@@ -115,8 +116,9 @@ function AdminLayoutInner({
 
               if (item.href === '/admin/mail') {
                 // 分组不在侧栏列了（太长、难找）：进邮箱管理页用搜索 + 卡片墙找邮箱；
-                // “ulife 邮箱”紧贴在“邮箱管理”下方渲染
+                // “ulife 邮箱”与“MUSE 管理”紧贴在“邮箱管理”下方渲染
                 const ulifeActive = pathname.startsWith('/admin/mailboxes');
+                const museActive = pathname.startsWith('/admin/muse');
                 return (
                   <div key={item.href}>
                     <Link
@@ -141,11 +143,21 @@ function AdminLayoutInner({
                     >
                       ulife 邮箱
                     </Link>
+                    <Link
+                      href="/admin/muse"
+                      className={`mt-1 flex items-center px-4 py-2.5 text-sm font-medium rounded-btn transition-colors duration-200 ${
+                        museActive
+                          ? 'bg-zinc-800 text-white font-semibold'
+                          : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'
+                      }`}
+                    >
+                      MUSE 管理
+                    </Link>
                   </div>
                 );
               }
 
-              if (item.href === '/admin/mailboxes') {
+              if (item.href === '/admin/mailboxes' || item.href === '/admin/muse') {
                 // 已在“邮箱管理”下方单独渲染，这里跳过，避免重复出现
                 return null;
               }

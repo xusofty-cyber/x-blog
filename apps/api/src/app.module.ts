@@ -11,6 +11,7 @@ import { MailModule } from './mail/mail.module';
 import { MailboxesModule } from './mailboxes/mailboxes.module';
 import { PerksModule } from './perks/perks.module';
 import { NavModule } from './nav/nav.module';
+import { MuseAccountsModule } from './muse-accounts/muse-accounts.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { NavModule } from './nav/nav.module';
     MailboxesModule,
     PerksModule,
     NavModule,
+    MuseAccountsModule,
   ],
 })
 export class AppModule {}

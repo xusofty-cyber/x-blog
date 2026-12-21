@@ -193,3 +193,15 @@ model NavLink {
   @@index([categoryId, sortOrder])
 }
 
+
+// MUSE 管理（后台 /admin/muse）：每个 Muse 一行，登录邮箱 + 加密的 2FA 密钥。
+// 密钥与 QQ 授权码同一套 AES-256-GCM 加密（MAIL_ENCRYPTION_KEY，绝不更换），
+// 接口永远只返回算好的当前 6 位码，密钥本身不回显、不写日志。
+model MuseAccount {
+  id                  String   @id @default(uuid())
+  name                String
+  email               String   @unique
+  encryptedTotpSecret String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
