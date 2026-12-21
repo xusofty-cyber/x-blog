@@ -9,7 +9,7 @@ import { ImapService, MailAccountCredentials } from '../mail/imap.service';
 import { MailCryptoService } from '../mail/crypto.service';
 import { CreateMuseAccountDto, UpdateMuseAccountDto } from './dto/muse-account.dto';
 import { isValidTotpSecret, totpCode, totpSecondsRemaining } from './totp';
-import { extractVerificationCode, isMuseVerificationMail } from './email-code';
+import { extractVerificationCode, isVerificationMail, mentionsMuse } from './email-code';
 
 // 自建邮局四域名：收件走 Dovecot 主用户，与 ulife 邮箱后台同一套环境变量
 const MAIL_DOMAINS = ['ulife.vip', 'xsofty.us.ci', 'agentslife.cc.cd', 'tmpemail.ccwu.cc'];
@@ -146,10 +146,9 @@ export class MuseAccountsService {
   }
 
   /**
-   * 取该 Muse 邮箱里最新一封验证邮件的验证码。
-   * 先按 muse 搜发件人/主题，候选里挑像验证邮件的逐封看正文提取；
-   * 搜不到再退回最近 20 封里找。提取不到时把最新相关邮件的主题/时间返回，
-   * 让用户自己判断是不是还没收到。
+   * 取该 Muse 邮箱里最新一封验证邮件的 6 位验证码，只返回码和收到时间。
+   * 候选按时间从新到旧排；先只看像验证邮件的（强信号），逐封提取，
+   * 都没有再退到只是提到 Muse 的邮件里找，避免普通邮件里的数字被误当验证码。
    */
   async emailCode(id: string) {
     const account = await this.getOrThrow(id);
@@ -165,27 +164,23 @@ export class MuseAccountsService {
       const recent = await this.imap.listMessages(creds, 1, 20);
       candidates = recent.items;
     }
-    const likely = candidates.filter((m) => isMuseVerificationMail(m.from, m.subject));
-    const pool = likely.length > 0 ? likely : candidates;
-    for (const item of pool.slice(0, 5)) {
-      const detail = await this.imap.getMessage(creds, item.uid);
-      const body = detail.text || (detail.html || '').replace(/<[^>]+>/g, ' ');
-      const code = extractVerificationCode(detail.subject, body);
-      if (code) {
-        return {
-          code,
-          receivedAt: detail.date,
-          subject: detail.subject,
-          from: detail.from,
-        };
+    candidates.sort(
+      (a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime(),
+    );
+    const strong = candidates.filter((m) => isVerificationMail(m.from, m.subject));
+    const weak = candidates.filter(
+      (m) => !strong.includes(m) && mentionsMuse(m.from, m.subject),
+    );
+    for (const pool of [strong, weak]) {
+      for (const item of pool.slice(0, 5)) {
+        const detail = await this.imap.getMessage(creds, item.uid);
+        const body = detail.text || (detail.html || '').replace(/<[^>]+>/g, ' ');
+        const code = extractVerificationCode(detail.subject, body);
+        if (code) {
+          return { code, receivedAt: detail.date };
+        }
       }
     }
-    const latest = pool[0] || null;
-    return {
-      code: null,
-      receivedAt: latest?.date ?? null,
-      subject: latest?.subject ?? null,
-      from: latest?.from ?? null,
-    };
+    return { code: null, receivedAt: null };
   }
 }

@@ -1,4 +1,4 @@
-import { extractVerificationCode, isMuseVerificationMail } from './email-code';
+import { extractVerificationCode, isVerificationMail, mentionsMuse } from './email-code';
 
 describe('extractVerificationCode', () => {
   it('extracts code after Chinese keyword', () => {
@@ -30,11 +30,22 @@ describe('extractVerificationCode', () => {
   });
 });
 
-describe('isMuseVerificationMail', () => {
-  it('matches muse/anthropic/verification senders and subjects', () => {
-    expect(isMuseVerificationMail('Muse <noreply@muse.ai>', 'Sign in')).toBe(true);
-    expect(isMuseVerificationMail('noreply@anthropic.com', 'Your code')).toBe(true);
-    expect(isMuseVerificationMail('someone@qq.com', '验证码通知')).toBe(true);
-    expect(isMuseVerificationMail('news@example.com', '每周精选')).toBe(false);
+describe('isVerificationMail / mentionsMuse', () => {
+  it('strong signal: verification-style subjects', () => {
+    expect(isVerificationMail('Muse <noreply@muse.ai>', 'Use code 123456 to log in')).toBe(true);
+    expect(isVerificationMail('noreply@anthropic.com', 'Your verification code')).toBe(true);
+    expect(isVerificationMail('someone@qq.com', '验证码通知')).toBe(true);
+    // 只是提到 muse 的普通邮件不是强信号，避免误提数字
+    expect(isVerificationMail('福利羊毛 <x@qq.com>', '继续送10个muse账号')).toBe(false);
+    expect(isVerificationMail('news@example.com', '每周精选')).toBe(false);
+  });
+
+  it('weak signal: mentions muse/anthropic', () => {
+    expect(mentionsMuse('福利羊毛 <x@qq.com>', '继续送10个muse账号')).toBe(true);
+    expect(mentionsMuse('news@example.com', '每周精选')).toBe(false);
+  });
+
+  it('extracts code from Muse login subject', () => {
+    expect(extractVerificationCode('Use code 123456 to log in', '')).toBe('123456');
   });
 });

@@ -13,7 +13,6 @@ type MuseAccount = {
 type EmailCodeState = {
   code: string | null;
   receivedAt: string | null;
-  subject: string | null;
   loading: boolean;
   error: string;
   fetched: boolean;
@@ -127,18 +126,15 @@ export default function AdminMusePage() {
       [account.id]: {
         code: prev[account.id]?.code ?? null,
         receivedAt: prev[account.id]?.receivedAt ?? null,
-        subject: prev[account.id]?.subject ?? null,
         loading: true,
         error: '',
         fetched: prev[account.id]?.fetched ?? false,
       },
     }));
     try {
-      const data = await apiFetch<{
-        code: string | null;
-        receivedAt: string | null;
-        subject: string | null;
-      }>(`/api/muse-accounts/${account.id}/email-code`);
+      const data = await apiFetch<{ code: string | null; receivedAt: string | null }>(
+        `/api/muse-accounts/${account.id}/email-code`,
+      );
       setEmailCodes((prev) => ({
         ...prev,
         [account.id]: { ...data, loading: false, error: '', fetched: true },
@@ -149,7 +145,6 @@ export default function AdminMusePage() {
         [account.id]: {
           code: prev[account.id]?.code ?? null,
           receivedAt: prev[account.id]?.receivedAt ?? null,
-          subject: prev[account.id]?.subject ?? null,
           loading: false,
           error: errText(err),
           fetched: true,
@@ -367,13 +362,20 @@ export default function AdminMusePage() {
                     </button>
                   </div>
                   {ec?.code ? (
-                    <button
-                      onClick={() => handleCopy(`mailcode-${a.id}`, ec.code!)}
-                      title="点击复制验证码"
-                      className="mt-1 block font-mono text-2xl font-bold tracking-[0.2em]"
-                    >
-                      {copiedKey === `mailcode-${a.id}` ? '已复制' : ec.code}
-                    </button>
+                    <>
+                      <button
+                        onClick={() => handleCopy(`mailcode-${a.id}`, ec.code!)}
+                        title="点击复制验证码"
+                        className="mt-1 block font-mono text-2xl font-bold tracking-[0.2em]"
+                      >
+                        {copiedKey === `mailcode-${a.id}` ? '已复制' : ec.code}
+                      </button>
+                      {ec.receivedAt && (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          收到于 {new Date(ec.receivedAt).toLocaleString('zh-CN')}
+                        </p>
+                      )}
+                    </>
                   ) : (
                     <p className="mt-1 text-sm text-muted-foreground">
                       {ec?.loading
@@ -383,12 +385,6 @@ export default function AdminMusePage() {
                           : ec?.fetched
                             ? '没找到验证码邮件'
                             : '点刷新取最新验证码'}
-                    </p>
-                  )}
-                  {ec?.fetched && ec.receivedAt && (
-                    <p className="mt-1 truncate text-[11px] text-muted-foreground" title={ec.subject || ''}>
-                      {new Date(ec.receivedAt).toLocaleString('zh-CN')}
-                      {ec.subject ? ` · ${ec.subject}` : ''}
                     </p>
                   )}
                 </div>
