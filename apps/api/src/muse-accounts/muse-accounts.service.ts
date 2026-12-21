@@ -8,7 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ImapService, MailAccountCredentials } from '../mail/imap.service';
 import { MailCryptoService } from '../mail/crypto.service';
 import { CreateMuseAccountDto, UpdateMuseAccountDto } from './dto/muse-account.dto';
-import { isValidTotpSecret, totpCode, totpSecondsRemaining } from './totp';
+import { isValidTotpSecret, totpCode, totpSecondsRemaining } from '../common/totp';
 import { extractVerificationCode, isVerificationMail, mentionsMuse } from './email-code';
 
 // 自建邮局四域名：收件走 Dovecot 主用户，与 ulife 邮箱后台同一套环境变量

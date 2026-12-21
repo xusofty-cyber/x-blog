@@ -86,6 +86,8 @@ function AdminLayoutInner({
     { label: '邮箱管理', href: '/admin/mail', exact: false },
     { label: 'ulife 邮箱', href: '/admin/mailboxes', exact: false },
     { label: 'MUSE 管理', href: '/admin/muse', exact: false },
+    { label: 'GitHub 管理', href: '/admin/github', exact: false },
+    { label: 'Google 管理', href: '/admin/google', exact: false },
   ];
 
   return (
@@ -116,9 +118,11 @@ function AdminLayoutInner({
 
               if (item.href === '/admin/mail') {
                 // 分组不在侧栏列了（太长、难找）：进邮箱管理页用搜索 + 卡片墙找邮箱；
-                // “ulife 邮箱”与“MUSE 管理”紧贴在“邮箱管理”下方渲染
+                // “ulife 邮箱”“MUSE 管理”“GitHub 管理”“Google 管理”紧贴在“邮箱管理”下方渲染
                 const ulifeActive = pathname.startsWith('/admin/mailboxes');
                 const museActive = pathname.startsWith('/admin/muse');
+                const githubActive = pathname.startsWith('/admin/github');
+                const googleActive = pathname.startsWith('/admin/google');
                 return (
                   <div key={item.href}>
                     <Link
@@ -153,11 +157,36 @@ function AdminLayoutInner({
                     >
                       MUSE 管理
                     </Link>
+                    <Link
+                      href="/admin/github"
+                      className={`mt-1 flex items-center px-4 py-2.5 text-sm font-medium rounded-btn transition-colors duration-200 ${
+                        githubActive
+                          ? 'bg-zinc-800 text-white font-semibold'
+                          : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'
+                      }`}
+                    >
+                      GitHub 管理
+                    </Link>
+                    <Link
+                      href="/admin/google"
+                      className={`mt-1 flex items-center px-4 py-2.5 text-sm font-medium rounded-btn transition-colors duration-200 ${
+                        googleActive
+                          ? 'bg-zinc-800 text-white font-semibold'
+                          : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'
+                      }`}
+                    >
+                      Google 管理
+                    </Link>
                   </div>
                 );
               }
 
-              if (item.href === '/admin/mailboxes' || item.href === '/admin/muse') {
+              if (
+                item.href === '/admin/mailboxes' ||
+                item.href === '/admin/muse' ||
+                item.href === '/admin/github' ||
+                item.href === '/admin/google'
+              ) {
                 // 已在“邮箱管理”下方单独渲染，这里跳过，避免重复出现
                 return null;
               }

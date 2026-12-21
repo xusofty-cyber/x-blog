@@ -205,3 +205,25 @@ model MuseAccount {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 }
+
+// GitHub 管理（后台 /admin/github）：每个 GitHub 账号一行，用户名 + 邮箱 + 加密的 2FA 密钥。
+// 与 MUSE 管理同一套加密与只出码不回显密钥的口径；密码与 recovery codes 不入库。
+model GithubAccount {
+  id                  String   @id @default(uuid())
+  username            String   @unique
+  email               String
+  encryptedTotpSecret String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+// Google 管理（后台 /admin/google）：每个 Google 账号一行，名称（可空）+ 邮箱 + 加密的 2FA 密钥。
+// 与 MUSE/GitHub 管理同一套加密与只出码不回显密钥的口径；密码不入库。
+model GoogleAccount {
+  id                  String   @id @default(uuid())
+  name                String   @default("")
+  email               String   @unique
+  encryptedTotpSecret String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
