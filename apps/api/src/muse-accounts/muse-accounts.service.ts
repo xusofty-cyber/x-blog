@@ -9,7 +9,12 @@ import { ImapService, MailAccountCredentials } from '../mail/imap.service';
 import { MailCryptoService } from '../mail/crypto.service';
 import { CreateMuseAccountDto, UpdateMuseAccountDto } from './dto/muse-account.dto';
 import { isValidTotpSecret, totpCode, totpSecondsRemaining } from '../common/totp';
-import { extractVerificationCode, isVerificationMail, mentionsMuse } from './email-code';
+import {
+  extractVerificationCode,
+  isAccountNoticeSender,
+  isVerificationMail,
+  mentionsMuse,
+} from './email-code';
 
 // 自建邮局四域名：收件走 Dovecot 主用户，与 ulife 邮箱后台同一套环境变量
 const MAIL_DOMAINS = ['ulife.vip', 'xsofty.us.ci', 'agentslife.cc.cd', 'tmpemail.ccwu.cc'];
@@ -147,36 +152,43 @@ export class MuseAccountsService {
 
   /**
    * 取该 Muse 邮箱里最新一封验证邮件的 6 位验证码，只返回码和收到时间。
-   * 候选按时间从新到旧排；先只看像验证邮件的（强信号），逐封提取，
-   * 都没有再退到只是提到 Muse 的邮件里找，避免普通邮件里的数字被误当验证码。
+   * 候选按时间从新到旧排，分三档逐封提取：主题像验证邮件的（强信号）→
+   * Meta 等账号通知发件人的（次级，只认关键词附近的码）→ 只是提到 Muse 的（弱信号）。
+   * 验证邮件实际由 Meta 发出、主题语言随账号地区变（如西语），
+   * 所以搜索要带 meta.com 且合并最近 20 封，保证最新一封一定在候选里。
    */
   async emailCode(id: string) {
     const account = await this.getOrThrow(id);
     const creds = await this.credsForEmail(account.email);
-    // 两路搜索合并：muse（发件人/主题）+ verification（防验证邮件主题不带 muse）
     const byUid = new Map<number, { uid: number; from: string; subject: string; date: string | null }>();
-    for (const q of ['muse', 'verification']) {
+    for (const q of ['muse', 'verification', 'meta.com']) {
       try {
         const searched = await this.imap.listMessages(creds, 1, 20, q);
         for (const item of searched.items) byUid.set(item.uid, item);
       } catch {
-        // 单路搜索失败不影响另一路
+        // 单路搜索失败不影响其他路
       }
     }
-    let candidates = [...byUid.values()];
-    if (candidates.length === 0) {
+    try {
       const recent = await this.imap.listMessages(creds, 1, 20);
-      candidates = recent.items;
+      for (const item of recent.items) byUid.set(item.uid, item);
+    } catch {
+      // 最近列表失败时用搜索结果兜底
     }
+    const candidates = [...byUid.values()];
     candidates.sort(
       (a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime(),
     );
     const strong = candidates.filter((m) => isVerificationMail(m.from, m.subject));
+    const notice = candidates.filter(
+      (m) => !strong.includes(m) && isAccountNoticeSender(m.from),
+    );
     const weak = candidates.filter(
-      (m) => !strong.includes(m) && mentionsMuse(m.from, m.subject),
+      (m) => !strong.includes(m) && !notice.includes(m) && mentionsMuse(m.from, m.subject),
     );
     for (const [pool, standalone] of [
       [strong, true],
+      [notice, false],
       [weak, false],
     ] as const) {
       for (const item of pool.slice(0, 5)) {

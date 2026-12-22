@@ -1,4 +1,9 @@
-import { extractVerificationCode, isVerificationMail, mentionsMuse } from './email-code';
+import {
+  extractVerificationCode,
+  isAccountNoticeSender,
+  isVerificationMail,
+  mentionsMuse,
+} from './email-code';
 
 describe('extractVerificationCode', () => {
   it('extracts code after Chinese keyword', () => {
@@ -56,5 +61,33 @@ describe('isVerificationMail / mentionsMuse', () => {
 
   it('extracts code from Muse login subject', () => {
     expect(extractVerificationCode('Use code 123456 to log in', '')).toBe('123456');
+  });
+
+  // 2026-12-22 云帆实测：验证邮件由 Meta 发出、主题是西语，旧规则整封漏掉，
+  // 卡片刷出的是上个月的旧码
+  it('strong signal: Meta Spanish login subject and confirmation code', () => {
+    expect(
+      isVerificationMail(
+        'Meta <notification@email.meta.com>',
+        'Usa el código 123456 para iniciar sesión',
+      ),
+    ).toBe(true);
+    expect(
+      isVerificationMail(
+        'Meta <notification@email.meta.com>',
+        'Your confirmation code for Meta Account email change',
+      ),
+    ).toBe(true);
+    expect(extractVerificationCode('Usa el código 123456 para iniciar sesión', '')).toBe(
+      '123456',
+    );
+  });
+
+  it('account notice sender: Meta ordinary notices are only secondary signal', () => {
+    expect(isAccountNoticeSender('Meta <notification@email.meta.com>')).toBe(true);
+    expect(
+      isVerificationMail('Meta <notification@email.meta.com>', 'Did you just add an email address?'),
+    ).toBe(false);
+    expect(isAccountNoticeSender('news@example.com')).toBe(false);
   });
 });
