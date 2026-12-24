@@ -113,7 +113,7 @@ export default function PublicMailPage() {
       <div>
         <h1 className="text-2xl font-bold text-foreground">邮箱查询</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          输入邮箱地址和邮箱密码，查看最新邮件。支持 xsofty.us.ci、agentslife.cc.cd、tmpemail.ccwu.cc 邮箱。只读查询，不能删信；密码只用于本次验证，不会被保存。
+          输入邮箱地址和邮箱密码，查看最新邮件。支持 xsofty.us.ci、agentslife.cc.cd、tmpemail.ccwu.cc、utime.cloud 邮箱。只读查询，不能删信；密码只用于本次验证，不会被保存。
         </p>
       </div>
 

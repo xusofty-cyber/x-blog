@@ -8,9 +8,9 @@ import {
 import { ImapService, MailAccountCredentials } from '../mail/imap.service';
 
 /** 公开查询开放的域名（云中君定：地址 + 邮箱密码访问；ulife.vip 不开放） */
-export const PUBLIC_MAIL_DOMAINS = ['xsofty.us.ci', 'agentslife.cc.cd', 'tmpemail.ccwu.cc'] as const;
+export const PUBLIC_MAIL_DOMAINS = ['xsofty.us.ci', 'agentslife.cc.cd', 'tmpemail.ccwu.cc', 'utime.cloud'] as const;
 
-const EMAIL_RE = /^[a-z0-9]{2,12}@(xsofty\.us\.ci|agentslife\.cc\.cd|tmpemail\.ccwu\.cc)$/;
+const EMAIL_RE = /^[a-z0-9]{2,12}@(xsofty\.us\.ci|agentslife\.cc\.cd|tmpemail\.ccwu\.cc|utime\.cloud)$/;
 
 /** 限流参数：单 IP 每分钟请求上限；单邮箱 10 分钟内验密失败上限（防爆破） */
 const IP_LIMIT_PER_MINUTE = 60;
@@ -18,7 +18,7 @@ const EMAIL_FAIL_LIMIT = 10;
 const EMAIL_FAIL_WINDOW_MS = 10 * 60 * 1000;
 
 /**
- * 新域名邮箱公开查询（只读，xsofty.us.ci / agentslife.cc.cd / tmpemail.ccwu.cc）。
+ * 新域名邮箱公开查询（只读，xsofty.us.ci / agentslife.cc.cd / tmpemail.ccwu.cc / utime.cloud）。
  *
  * 安全边界：
  * - 验密走 IMAP 登录本身（用户名=邮箱地址，密码=该邮箱自己的密码），

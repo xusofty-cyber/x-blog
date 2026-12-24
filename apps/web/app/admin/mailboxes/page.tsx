@@ -32,7 +32,7 @@ function errText(err: unknown): string {
 }
 
 type Filter = 'all' | 'registered' | 'unregistered';
-type DomainFilter = 'all' | 'ulife.vip' | 'xsofty.us.ci' | 'agentslife.cc.cd' | 'tmpemail.ccwu.cc';
+type DomainFilter = 'all' | 'ulife.vip' | 'xsofty.us.ci' | 'agentslife.cc.cd' | 'tmpemail.ccwu.cc' | 'utime.cloud';
 
 const PAGE_SIZE = 20;
 
@@ -587,7 +587,7 @@ export default function AdminMailboxesPage() {
       <div>
         <h1 className="text-2xl font-bold text-foreground">邮箱管理</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          ulife.vip、xsofty.us.ci、agentslife.cc.cd、tmpemail.ccwu.cc 四个域名的邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
+          ulife.vip、xsofty.us.ci、agentslife.cc.cd、tmpemail.ccwu.cc、utime.cloud 五个域名的邮箱，专用于注册 Muse。点“查看收件”按需拉取该邮箱的收件箱（走 Dovecot
           主用户登录，不读单邮箱密码）；点邮箱地址可复制；“Muse 注册”一列标记该邮箱是否已经注册过 Muse，点按钮即可切换。
           列表里不显示任何邮箱密码。
         </p>
@@ -636,6 +636,7 @@ export default function AdminMailboxesPage() {
         {domainButton('xsofty.us.ci', 'xsofty.us.ci', domainTotal('xsofty.us.ci'))}
         {domainButton('agentslife.cc.cd', 'agentslife.cc.cd', domainTotal('agentslife.cc.cd'))}
         {domainButton('tmpemail.ccwu.cc', 'tmpemail.ccwu.cc', domainTotal('tmpemail.ccwu.cc'))}
+        {domainButton('utime.cloud', 'utime.cloud', domainTotal('utime.cloud'))}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
