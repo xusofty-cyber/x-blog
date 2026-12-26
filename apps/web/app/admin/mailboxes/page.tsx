@@ -49,13 +49,14 @@ const PINNED_SET = new Set(PINNED_EMAILS);
 export default function AdminMailboxesPage() {
   const [mailboxes, setMailboxes] = useState<UlifeMailbox[]>([]);
   const [pinned, setPinned] = useState<UlifeMailbox[]>([]);
-  const [summary, setSummary] = useState({ total: 0, registered: 0, unregistered: 0 });
+  const [summary, setSummary] = useState({ total: 0, registered: 0, unregistered: 0, harkRegistered: 0, harkUnregistered: 0 });
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<Filter>('all');
+  const [harkFilter, setHarkFilter] = useState<Filter>('all');
   const [domain, setDomain] = useState<DomainFilter>('all');
-  const [domainCounts, setDomainCounts] = useState<{ domain: string; total: number; registered: number }[]>([]);
+  const [domainCounts, setDomainCounts] = useState<{ domain: string; total: number; registered: number; harkRegistered: number }[]>([]);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -78,12 +79,13 @@ export default function AdminMailboxesPage() {
   const [detail, setDetail] = useState<UlifeMailDetail | null>(null);
   const [detailUid, setDetailUid] = useState<number | null>(null);
 
-  const refresh = useCallback(async (p: number, f: Filter, s: string, d: DomainFilter) => {
+  const refresh = useCallback(async (p: number, f: Filter, s: string, d: DomainFilter, hf: Filter) => {
     setIsLoading(true);
     setError('');
     try {
       const qs = new URLSearchParams({ page: String(p), pageSize: String(PAGE_SIZE) });
       if (f !== 'all') qs.set('registered', f);
+      if (hf !== 'all') qs.set('harkRegistered', hf);
       if (d !== 'all') qs.set('domain', d);
       if (s.trim()) qs.set('search', s.trim());
       const data = await apiFetch<UlifeMailboxListResponse>(`/api/mailboxes?${qs.toString()}`);
@@ -100,8 +102,8 @@ export default function AdminMailboxesPage() {
   }, []);
 
   useEffect(() => {
-    refresh(page, filter, search, domain);
-  }, [refresh, page, filter, search, domain]);
+    refresh(page, filter, search, domain, harkFilter);
+  }, [refresh, page, filter, search, domain, harkFilter]);
 
   // 常用邮箱逐个精确拉取；某个不存在就跳过，不影响其他几个与主列表
   const refreshPinned = useCallback(async () => {
@@ -185,7 +187,31 @@ export default function AdminMailboxesPage() {
           ? `已取消 ${mailbox.email} 的 Muse 注册标记`
           : `已把 ${mailbox.email} 标记为已注册 Muse`,
       );
-      await refresh(page, filter, search, domain);
+      await refresh(page, filter, search, domain, harkFilter);
+      await refreshPinned();
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleHarkRegistered = async (mailbox: UlifeMailbox) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiFetch(`/api/mailboxes/${encodeURIComponent(mailbox.email)}/hark-registered`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ registered: !mailbox.harkRegistered }),
+      });
+      setNotice(
+        mailbox.harkRegistered
+          ? `已取消 ${mailbox.email} 的 hark.com 注册标记`
+          : `已把 ${mailbox.email} 标记为已注册 hark.com`,
+      );
+      await refresh(page, filter, search, domain, harkFilter);
       await refreshPinned();
     } catch (err) {
       setError(errText(err));
@@ -311,6 +337,24 @@ export default function AdminMailboxesPage() {
       onClick={() => {
         closeInbox();
         setFilter(f);
+        setPage(1);
+      }}
+      className={`rounded-btn border px-4 py-2 text-sm ${
+        active
+          ? 'border-foreground bg-foreground text-background font-semibold'
+          : 'border-border bg-background hover:bg-muted'
+      }`}
+    >
+      {label}（{count}）
+    </button>
+  );
+
+  const harkFilterButton = (f: Filter, label: string, count: number, active: boolean) => (
+    <button
+      key={f}
+      onClick={() => {
+        closeInbox();
+        setHarkFilter(f);
         setPage(1);
       }}
       className={`rounded-btn border px-4 py-2 text-sm ${
@@ -556,6 +600,20 @@ export default function AdminMailboxesPage() {
             </span>
           )}
         </td>
+        <td className="py-2.5 pr-3">
+          {m.harkRegistered ? (
+            <span className="rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 px-2.5 py-0.5 text-xs font-semibold">
+              已注册
+              {m.harkRegisteredAt
+                ? ` · ${new Date(m.harkRegisteredAt).toLocaleDateString('zh-CN')}`
+                : ''}
+            </span>
+          ) : (
+            <span className="rounded-full bg-muted text-muted-foreground px-2.5 py-0.5 text-xs">
+              未注册
+            </span>
+          )}
+        </td>
         <td className="py-2.5 whitespace-nowrap">
           <button
             onClick={() => openInbox(m.email)}
@@ -568,13 +626,20 @@ export default function AdminMailboxesPage() {
             onClick={() => toggleRegistered(m)}
             className="text-blue-600 hover:underline disabled:opacity-50"
           >
-            {m.museRegistered ? '取消标记' : '标记已注册'}
+            {m.museRegistered ? '取消 Muse 标记' : '标记 Muse 已注册'}
+          </button>
+          <button
+            disabled={busy}
+            onClick={() => toggleHarkRegistered(m)}
+            className="ml-3 text-blue-600 hover:underline disabled:opacity-50"
+          >
+            {m.harkRegistered ? '取消 hark 标记' : '标记 hark 已注册'}
           </button>
         </td>
       </tr>
       {selectedEmail === m.email && inboxHere && (
         <tr className="border-b border-border">
-          <td colSpan={5} className="px-1 py-4">
+          <td colSpan={6} className="px-1 py-4">
             {inboxPanel}
           </td>
         </tr>
@@ -622,6 +687,7 @@ export default function AdminMailboxesPage() {
                 <th className="py-2 pr-3 font-medium">配额</th>
                 <th className="py-2 pr-3 font-medium">创建时间</th>
                 <th className="py-2 pr-3 font-medium">Muse 注册</th>
+                <th className="py-2 pr-3 font-medium">hark.com 注册</th>
                 <th className="py-2 font-medium">操作</th>
               </tr>
             </thead>
@@ -643,6 +709,9 @@ export default function AdminMailboxesPage() {
         {filterButton('all', '全部', summary.total, filter === 'all')}
         {filterButton('registered', '已注册 Muse', summary.registered, filter === 'registered')}
         {filterButton('unregistered', '未注册 Muse', summary.unregistered, filter === 'unregistered')}
+        {harkFilterButton('all', 'hark 全部', summary.total, harkFilter === 'all')}
+        {harkFilterButton('registered', '已注册 hark', summary.harkRegistered, harkFilter === 'registered')}
+        {harkFilterButton('unregistered', '未注册 hark', summary.harkUnregistered, harkFilter === 'unregistered')}
         <div className="ml-auto flex gap-2">
           <input
             value={searchInput}
@@ -677,6 +746,7 @@ export default function AdminMailboxesPage() {
                   <th className="py-2 pr-3 font-medium">配额</th>
                   <th className="py-2 pr-3 font-medium">创建时间</th>
                   <th className="py-2 pr-3 font-medium">Muse 注册</th>
+                  <th className="py-2 pr-3 font-medium">hark.com 注册</th>
                   <th className="py-2 font-medium">操作</th>
                 </tr>
               </thead>

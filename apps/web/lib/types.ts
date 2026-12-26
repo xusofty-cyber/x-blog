@@ -152,6 +152,8 @@ export interface UlifeMailbox {
   createdAt: string | null;
   museRegistered: boolean;
   museRegisteredAt: string | null;
+  harkRegistered: boolean;
+  harkRegisteredAt: string | null;
 }
 
 export interface UlifeMailboxListResponse {
@@ -160,8 +162,8 @@ export interface UlifeMailboxListResponse {
   page: number;
   pageSize: number;
   totalPages: number;
-  summary: { total: number; registered: number; unregistered: number };
-  domains: { domain: string; total: number; registered: number }[];
+  summary: { total: number; registered: number; unregistered: number; harkRegistered: number; harkUnregistered: number };
+  domains: { domain: string; total: number; registered: number; harkRegistered: number }[];
 }
 
 export interface UlifeMailListItem {

@@ -50,17 +50,19 @@ describe('MailboxesService', () => {
     created_at: new Date('2026-12-01T02:00:00.000Z'),
     muse_registered: 0,
     muse_registered_at: null,
+    hark_registered: 0,
+    hark_registered_at: null,
   };
 
   it('列表：只查非密码列，返回分页与汇总', async () => {
     queryMock
       .mockResolvedValueOnce([[{ total: 1000 }]]) // count
       .mockResolvedValueOnce([[row]]) // page rows
-      .mockResolvedValueOnce([[{ total: 1000, registered: 12 }]]) // summary
+      .mockResolvedValueOnce([[{ total: 1000, registered: 12, hark_registered: 5 }]]) // summary
       .mockResolvedValueOnce([
         [
-          { domain: 'ulife.vip', total: 1000, registered: 12 },
-          { domain: 'xsofty.us.ci', total: 5000, registered: 0 },
+          { domain: 'ulife.vip', total: 1000, registered: 12, hark_registered: 5 },
+          { domain: 'xsofty.us.ci', total: 5000, registered: 0, hark_registered: 0 },
         ],
       ]); // domains
     const res = await service().listMailboxes({ page: 1, pageSize: 20, registered: 'all' });
@@ -69,10 +71,11 @@ describe('MailboxesService', () => {
     expect(res.items[0].email).toBe('new@ulife.vip');
     expect(res.items[0].domain).toBe('ulife.vip');
     expect(res.items[0].museRegistered).toBe(false);
-    expect(res.summary).toEqual({ total: 1000, registered: 12, unregistered: 988 });
+    expect(res.summary).toEqual({ total: 1000, registered: 12, unregistered: 988, harkRegistered: 5, harkUnregistered: 995 });
+    expect(res.items[0].harkRegistered).toBe(false);
     expect(res.domains).toEqual([
-      { domain: 'ulife.vip', total: 1000, registered: 12 },
-      { domain: 'xsofty.us.ci', total: 5000, registered: 0 },
+      { domain: 'ulife.vip', total: 1000, registered: 12, harkRegistered: 5 },
+      { domain: 'xsofty.us.ci', total: 5000, registered: 0, harkRegistered: 0 },
     ]);
     // 所有 SQL 里都不出现密码列
     for (const call of queryMock.mock.calls) {
@@ -85,8 +88,8 @@ describe('MailboxesService', () => {
     queryMock
       .mockResolvedValueOnce([[{ total: 5000 }]])
       .mockResolvedValueOnce([[xrow]])
-      .mockResolvedValueOnce([[{ total: 5000, registered: 3 }]])
-      .mockResolvedValueOnce([[{ domain: 'xsofty.us.ci', total: 5000, registered: 3 }]]);
+      .mockResolvedValueOnce([[{ total: 5000, registered: 3, hark_registered: 1 }]])
+      .mockResolvedValueOnce([[{ domain: 'xsofty.us.ci', total: 5000, registered: 3, hark_registered: 1 }]]);
     const res = await service().listMailboxes({
       domain: 'xsofty.us.ci',
       page: 1,
@@ -94,7 +97,7 @@ describe('MailboxesService', () => {
       registered: 'all',
     });
     expect(res.items[0].domain).toBe('xsofty.us.ci');
-    expect(res.summary).toEqual({ total: 5000, registered: 3, unregistered: 4997 });
+    expect(res.summary).toEqual({ total: 5000, registered: 3, unregistered: 4997, harkRegistered: 1, harkUnregistered: 4999 });
     // count 与 rows 两条 SQL 都带 domain 条件，参数首位是域名
     expect(String(queryMock.mock.calls[0][0])).toContain('domain = ?');
     expect(queryMock.mock.calls[0][1][0]).toBe('xsofty.us.ci');
@@ -207,5 +210,31 @@ describe('MailboxesService', () => {
     const creds = imapMock.listMessages.mock.calls[0][0];
     expect(creds.username).toBe('ab1@xsofty.us.ci*master');
     expect(creds.label).toBe('xsofty.us.ci 邮箱');
+  });
+
+  it('hark 标识：切换只更新 hark 两列', async () => {
+    queryMock
+      .mockResolvedValueOnce([{ affectedRows: 1 }])
+      .mockResolvedValueOnce([[{ ...row, hark_registered: 1, hark_registered_at: new Date() }]]);
+    const res = await service().setHarkRegistered('new@ulife.vip', true);
+    expect(res.harkRegistered).toBe(true);
+    expect(String(queryMock.mock.calls[0][0])).toContain('hark_registered = ?');
+    expect(String(queryMock.mock.calls[0][0])).not.toContain('muse_registered = ?');
+  });
+
+  it('列表：按 hark 注册状态筛选', async () => {
+    queryMock
+      .mockResolvedValueOnce([[{ total: 5 }]])
+      .mockResolvedValueOnce([[{ ...row, hark_registered: 1 }]])
+      .mockResolvedValueOnce([[{ total: 1000, registered: 12, hark_registered: 5 }]])
+      .mockResolvedValueOnce([[{ domain: 'ulife.vip', total: 1000, registered: 12, hark_registered: 5 }]]);
+    const res = await service().listMailboxes({
+      page: 1,
+      pageSize: 20,
+      registered: 'all',
+      harkRegistered: 'registered',
+    });
+    expect(res.items[0].harkRegistered).toBe(true);
+    expect(String(queryMock.mock.calls[0][0])).toContain('hark_registered = 1');
   });
 });

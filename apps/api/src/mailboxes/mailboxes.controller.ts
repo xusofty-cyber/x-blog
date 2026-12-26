@@ -28,17 +28,23 @@ export class MailboxesController {
   listMailboxes(
     @Query('search') search?: string,
     @Query('registered') registered?: string,
+    @Query('harkRegistered') harkRegistered?: string,
     @Query('domain') domain?: string,
     @Query('page') pageRaw?: string,
     @Query('pageSize') pageSizeRaw?: string,
   ) {
     const filter =
       registered === 'registered' || registered === 'unregistered' ? registered : 'all';
+    const harkFilter =
+      harkRegistered === 'registered' || harkRegistered === 'unregistered'
+        ? harkRegistered
+        : 'all';
     const page = Math.max(1, parseInt(pageRaw || '1', 10) || 1);
     const pageSize = Math.min(100, Math.max(1, parseInt(pageSizeRaw || '20', 10) || 20));
     return this.mailboxesService.listMailboxes({
       search: search?.trim() || undefined,
       registered: filter,
+      harkRegistered: harkFilter,
       domain: domain?.trim() || undefined,
       page,
       pageSize,
@@ -53,6 +59,11 @@ export class MailboxesController {
   @Patch(':email/registered')
   setRegistered(@Param('email') email: string, @Body() dto: UpdateRegisteredDto) {
     return this.mailboxesService.setRegistered(email, dto.registered);
+  }
+
+  @Patch(':email/hark-registered')
+  setHarkRegistered(@Param('email') email: string, @Body() dto: UpdateRegisteredDto) {
+    return this.mailboxesService.setHarkRegistered(email, dto.registered);
   }
 
   @Get(':email/messages')
