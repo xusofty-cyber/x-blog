@@ -16,6 +16,8 @@ export interface UlifeMailboxRow {
   createdAt: string | null;
   museRegistered: boolean;
   museRegisteredAt: string | null;
+  harkRegistered: boolean;
+  harkRegisteredAt: string | null;
 }
 
 export interface MailboxesListResult {
@@ -24,8 +26,8 @@ export interface MailboxesListResult {
   page: number;
   pageSize: number;
   totalPages: number;
-  summary: { total: number; registered: number; unregistered: number };
-  domains: { domain: string; total: number; registered: number }[];
+  summary: { total: number; registered: number; unregistered: number; harkRegistered: number; harkUnregistered: number };
+  domains: { domain: string; total: number; registered: number; harkRegistered: number }[];
 }
 
 export const MAIL_DOMAINS = ['ulife.vip', 'xsofty.us.ci', 'agentslife.cc.cd', 'tmpemail.ccwu.cc', 'utime.cloud'] as const;
@@ -37,7 +39,7 @@ const EMAIL_RE = /^[a-z0-9]{2,12}@(ulife\.vip|xsofty\.us\.ci|agentslife\.cc\.cd|
  * ulife.vip、xsofty.us.ci、agentslife.cc.cd、tmpemail.ccwu.cc、utime.cloud（同机多域托管）。
  *
  * 安全边界：
- * - 只读邮箱、域名、配额、状态与 Muse 注册标识四类字段，绝不 SELECT 密码列
+ * - 只读邮箱、域名、配额、状态与 Muse / hark.com 注册标识字段，绝不 SELECT 密码列
  *   （password_plain / password_hash）；数据库用户也只授予这些列的权限。
  * - 收件查看不走单邮箱密码：用 Dovecot 主用户（master user）登录
  *   `邮箱*master`，主密码只存在服务器 .env（ULIFE_MAIL_MASTER_PASSWORD）。
@@ -92,6 +94,8 @@ export class MailboxesService {
       createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
       museRegistered: r.muse_registered === 1 || r.muse_registered === true,
       museRegisteredAt: r.muse_registered_at ? new Date(r.muse_registered_at).toISOString() : null,
+      harkRegistered: r.hark_registered === 1 || r.hark_registered === true,
+      harkRegisteredAt: r.hark_registered_at ? new Date(r.hark_registered_at).toISOString() : null,
     };
   }
 
@@ -104,6 +108,7 @@ export class MailboxesService {
   async listMailboxes(opts: {
     search?: string;
     registered?: 'all' | 'registered' | 'unregistered';
+    harkRegistered?: 'all' | 'registered' | 'unregistered';
     domain?: string;
     page: number;
     pageSize: number;
@@ -126,6 +131,8 @@ export class MailboxesService {
     }
     if (opts.registered === 'registered') conditions.push('muse_registered = 1');
     if (opts.registered === 'unregistered') conditions.push('muse_registered = 0');
+    if (opts.harkRegistered === 'registered') conditions.push('hark_registered = 1');
+    if (opts.harkRegistered === 'unregistered') conditions.push('hark_registered = 0');
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const page = Math.max(1, opts.page || 1);
@@ -139,20 +146,21 @@ export class MailboxesService {
       );
       const total = Number((countRows as any[])[0]?.total || 0);
       const [rows] = await pool.query(
-        'SELECT email, domain, quota_mb, active, created_at, muse_registered, muse_registered_at ' +
+        'SELECT email, domain, quota_mb, active, created_at, muse_registered, muse_registered_at, hark_registered, hark_registered_at ' +
           `FROM accounts ${where} ORDER BY email ASC LIMIT ? OFFSET ?`,
         [...params, pageSize, offset],
       );
       // 汇总只跟域名筛选走（不跟搜索/注册筛选），页面上的计数与当前域名一致
       const [summaryRows] = await pool.query(
-        'SELECT COUNT(*) AS total, COALESCE(SUM(muse_registered = 1), 0) AS registered FROM accounts' +
+        'SELECT COUNT(*) AS total, COALESCE(SUM(muse_registered = 1), 0) AS registered, COALESCE(SUM(hark_registered = 1), 0) AS hark_registered FROM accounts' +
           (domain ? ' WHERE domain = ?' : ''),
         domain ? [domain] : [],
       );
       const summaryTotal = Number((summaryRows as any[])[0]?.total || 0);
       const summaryRegistered = Number((summaryRows as any[])[0]?.registered || 0);
+      const summaryHarkRegistered = Number((summaryRows as any[])[0]?.hark_registered || 0);
       const [domainRows] = await pool.query(
-        'SELECT domain, COUNT(*) AS total, COALESCE(SUM(muse_registered = 1), 0) AS registered ' +
+        'SELECT domain, COUNT(*) AS total, COALESCE(SUM(muse_registered = 1), 0) AS registered, COALESCE(SUM(hark_registered = 1), 0) AS hark_registered ' +
           'FROM accounts GROUP BY domain ORDER BY domain ASC',
       );
       return {
@@ -165,11 +173,14 @@ export class MailboxesService {
           total: summaryTotal,
           registered: summaryRegistered,
           unregistered: summaryTotal - summaryRegistered,
+          harkRegistered: summaryHarkRegistered,
+          harkUnregistered: summaryTotal - summaryHarkRegistered,
         },
         domains: (domainRows as any[]).map((r) => ({
           domain: r.domain,
           total: Number(r.total || 0),
           registered: Number(r.registered || 0),
+          harkRegistered: Number(r.hark_registered || 0),
         })),
       };
     } catch (err) {
@@ -184,7 +195,7 @@ export class MailboxesService {
     const pool = this.getPool();
     try {
       const [rows] = await pool.query(
-        'SELECT email, domain, quota_mb, active, created_at, muse_registered, muse_registered_at FROM accounts WHERE email = ?',
+        'SELECT email, domain, quota_mb, active, created_at, muse_registered, muse_registered_at, hark_registered, hark_registered_at FROM accounts WHERE email = ?',
         [email],
       );
       const row = (rows as any[])[0];
@@ -198,18 +209,33 @@ export class MailboxesService {
   }
 
   async setRegistered(email: string, registered: boolean): Promise<UlifeMailboxRow> {
+    return this.setFlag(email, registered, 'muse');
+  }
+
+  async setHarkRegistered(email: string, registered: boolean): Promise<UlifeMailboxRow> {
+    return this.setFlag(email, registered, 'hark');
+  }
+
+  private async setFlag(
+    email: string,
+    registered: boolean,
+    kind: 'muse' | 'hark',
+  ): Promise<UlifeMailboxRow> {
     this.assertEmail(email);
     const pool = this.getPool();
+    // 列名是内部固定枚举，不来自用户输入
+    const flagCol = kind === 'muse' ? 'muse_registered' : 'hark_registered';
+    const atCol = kind === 'muse' ? 'muse_registered_at' : 'hark_registered_at';
     try {
       const [result] = await pool.query(
-        'UPDATE accounts SET muse_registered = ?, muse_registered_at = ? WHERE email = ?',
+        `UPDATE accounts SET ${flagCol} = ?, ${atCol} = ? WHERE email = ?`,
         [registered ? 1 : 0, registered ? new Date() : null, email],
       );
       if ((result as any).affectedRows === 0) {
         throw new NotFoundException('未找到该邮箱');
       }
       const [rows] = await pool.query(
-        'SELECT email, domain, quota_mb, active, created_at, muse_registered, muse_registered_at FROM accounts WHERE email = ?',
+        'SELECT email, domain, quota_mb, active, created_at, muse_registered, muse_registered_at, hark_registered, hark_registered_at FROM accounts WHERE email = ?',
         [email],
       );
       const row = (rows as any[])[0];
@@ -218,7 +244,9 @@ export class MailboxesService {
     } catch (err) {
       if (err instanceof NotFoundException) throw err;
       this.logger.warn(`邮箱标识更新失败: ${(err as Error)?.message?.slice(0, 200)}`);
-      throw new BadGatewayException('更新 Muse 注册标识失败，请稍后重试');
+      throw new BadGatewayException(
+        kind === 'muse' ? '更新 Muse 注册标识失败，请稍后重试' : '更新 hark.com 注册标识失败，请稍后重试',
+      );
     }
   }
 
